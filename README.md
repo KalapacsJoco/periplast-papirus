@@ -27,6 +27,8 @@ A javítás idejére a gép leáll. Más nyitott bejelentés vagy korábban fenn
 
 Az operátor és a karbantartó szükségbejelentést küldhet leírással, opcionális cikkszámmal, darabszámmal és legfeljebb öt képpel. A koordinátor ellenőrzi és szükség szerint módosítja, majd továbbítja a managernek; a koordinátor saját bejelentése közvetlenül a managerhez kerül. A manager módosíthatja és jóváhagyhatja a bejelentést, vagy indoklással visszaküldheti a koordinátornak. Jóváhagyás után a beszerző megjelölheti megrendeltnek, majd beszerzettnek. A változtatások előzményei és az alkalmazáson belüli értesítések követik a folyamatot.
 
+A bejelentésben kötelező megadni, hogy géphez, szerszámhoz vagy általában az üzem részére szükséges a tétel; az első két esetben a megfelelő gépet vagy szerszámot is ki kell választani. A koordinátor megadhatja a beszerzés helyét, amelyet az adminisztrátor, a manager vagy jóváhagyás után a beszerző módosíthat. A kártyák színe a folyamat állapotát jelzi. A korábbi bejelentéseknél a cél a következő szerkesztésig nincs megadva.
+
 A manager az üzemi felületen adminisztrátori jogosultságokkal rendelkezik, de az adminfelülethez nem fér hozzá és különleges engedélyről nem dönthet. Az új szerepköröket az adminisztrátor a felhasználókezelésben is kiválaszthatja. A használathoz futtatni kell az új adatbázis-migrációt.
 
 ## About Laravel

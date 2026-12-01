@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class SupplyRequestEvent extends Model
 {
-    protected $fillable = ['user_id', 'action', 'description', 'item_number', 'quantity', 'note'];
+    protected $fillable = ['user_id', 'action', 'description', 'item_number', 'quantity', 'note', 'purpose_type', 'purpose_details', 'supplier_source'];
 
     public function user(): BelongsTo
     {

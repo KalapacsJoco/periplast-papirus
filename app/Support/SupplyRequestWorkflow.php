@@ -46,6 +46,9 @@ class SupplyRequestWorkflow
     public function create(User $actor, array $data, array $photos): void
     {
         abort_unless($this->canCreate($actor), 403);
+        if (! in_array($actor->role, [Role::Coordinator, Role::Admin, Role::Manager], true)) {
+            unset($data['supplier_source']);
+        }
         $this->transactionWithPhotos(function (array &$paths) use ($actor, $data, $photos): void {
             $direct = in_array($actor->role, [Role::Coordinator, Role::Manager, Role::Admin], true);
             $request = SupplyRequest::create($data + [
@@ -102,11 +105,34 @@ class SupplyRequestWorkflow
         }, 5);
     }
 
+    public function canEditSource(User $actor, SupplyRequest $request): bool
+    {
+        return in_array($actor->role, [Role::Purchaser, Role::Manager, Role::Admin], true)
+            && in_array($request->status, ['approved', 'ordered', 'received'], true);
+    }
+
+    public function updateSource(int $id, User $actor, ?string $source): void
+    {
+        DB::transaction(function () use ($id, $actor, $source): void {
+            $request = SupplyRequest::query()->lockForUpdate()->findOrFail($id);
+            abort_unless($this->canEditSource($actor, $request), 403);
+            $request->update(['supplier_source' => $source]);
+            $this->record($request, $actor, 'source_updated');
+        }, 5);
+    }
+
     private function record(SupplyRequest $request, User $actor, string $action, ?string $note = null): void
     {
+        $request->loadMissing(['machine', 'mould']);
+        $details = match ($request->purpose_type) {
+            'machine' => $request->machine?->name,
+            'mould' => $request->mould ? $request->mould->name.($request->mould->number ? ' ('.$request->mould->number.')' : '') : null,
+            default => null,
+        };
         $request->events()->create([
             'user_id' => $actor->id, 'action' => $action, 'description' => $request->description,
             'item_number' => $request->item_number, 'quantity' => $request->quantity, 'note' => $note,
+            'purpose_type' => $request->purpose_type, 'purpose_details' => $details, 'supplier_source' => $request->supplier_source,
         ]);
     }
 

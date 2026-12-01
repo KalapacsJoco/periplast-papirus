@@ -7,6 +7,36 @@
                 <textarea wire:model="supplyDescription" maxlength="2000" rows="3" required class="mt-1 w-full rounded-md border-slate-300"></textarea>
                 @error('supplyDescription')<span class="text-red-600">{{ $message }}</span>@enderror
             </label>
+            <label class="block text-sm font-semibold">{{ $this->t('supply_purpose') }}
+                <select wire:model.live="supplyPurpose" required class="mt-1 w-full rounded-md border-slate-300">
+                    <option value="">{{ $this->t('supply_select') }}</option>
+                    <option value="machine">{{ $this->t('supply_purpose_machine') }}</option>
+                    <option value="mould">{{ $this->t('supply_purpose_mould') }}</option>
+                    <option value="plant">{{ $this->t('supply_purpose_plant') }}</option>
+                </select>
+                @error('supplyPurpose')<span class="text-red-600">{{ $message }}</span>@enderror
+            </label>
+            @if ($supplyPurpose === 'machine')
+                <label class="block text-sm font-semibold">{{ $this->t('supply_select_machine') }}
+                    <select wire:model="supplyMachineId" required class="mt-1 w-full rounded-md border-slate-300">
+                        <option value="">{{ $this->t('supply_select') }}</option>
+                        @foreach ($this->supplyMachines as $machine)
+                            <option value="{{ $machine->id }}">{{ $machine->name }}</option>
+                        @endforeach
+                    </select>
+                    @error('supplyMachineId')<span class="text-red-600">{{ $message }}</span>@enderror
+                </label>
+            @elseif ($supplyPurpose === 'mould')
+                <label class="block text-sm font-semibold">{{ $this->t('supply_select_mould') }}
+                    <select wire:model="supplyMouldId" required class="mt-1 w-full rounded-md border-slate-300">
+                        <option value="">{{ $this->t('supply_select') }}</option>
+                        @foreach ($this->supplyMoulds as $mould)
+                            <option value="{{ $mould->id }}">{{ $mould->name }}{{ $mould->number ? ' ('.$mould->number.')' : '' }}</option>
+                        @endforeach
+                    </select>
+                    @error('supplyMouldId')<span class="text-red-600">{{ $message }}</span>@enderror
+                </label>
+            @endif
             <label class="block text-sm font-semibold">{{ $this->t('supply_item_number') }}
                 <input wire:model="supplyItemNumber" maxlength="255" class="mt-1 w-full rounded-md border-slate-300">
                 @error('supplyItemNumber')<span class="text-red-600">{{ $message }}</span>@enderror
@@ -15,6 +45,12 @@
                 <input wire:model="supplyQuantity" type="number" min="1" max="1000000" required class="mt-1 w-full rounded-md border-slate-300">
                 @error('supplyQuantity')<span class="text-red-600">{{ $message }}</span>@enderror
             </label>
+            @if ($this->canEnterSupplySource())
+                <label class="block text-sm font-semibold">{{ $this->t('supply_source') }}
+                    <input wire:model="supplySource" maxlength="255" class="mt-1 w-full rounded-md border-slate-300">
+                    @error('supplySource')<span class="text-red-600">{{ $message }}</span>@enderror
+                </label>
+            @endif
             @if ($editingSupply && $editingSupply->photos->isNotEmpty())
                 <div class="flex flex-wrap gap-2">
                     @foreach ($editingSupply->photos as $photo)

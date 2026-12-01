@@ -50,6 +50,19 @@ new class extends Component
 
     public $supplyQuantity = null;
 
+    public string $supplyPurpose = '';
+
+    public $supplyMachineId = null;
+
+    public $supplyMouldId = null;
+
+    public string $supplySource = '';
+
+    public bool $showSupplySourceModal = false;
+
+    #[Locked]
+    public ?int $supplySourceRequestId = null;
+
     public string $supplyReturnReason = '';
 
     /** @var array<int, \Livewire\Features\SupportFileUploads\TemporaryUploadedFile> */
@@ -772,8 +785,20 @@ new class extends Component
         abort_unless($this->canViewTab('supply_requests'), 403);
 
         return app(SupplyRequestWorkflow::class)->visibleTo(Auth::user())
-            ->with(['requester', 'photos', 'events.user'])
+            ->with(['requester', 'photos', 'events.user', 'machine', 'mould'])
             ->latest('id')->get();
+    }
+
+    #[Computed]
+    public function supplyMachines()
+    {
+        return Machine::query()->orderBy('name')->get(['id', 'name']);
+    }
+
+    #[Computed]
+    public function supplyMoulds()
+    {
+        return Mould::query()->orderBy('name')->get(['id', 'name', 'number']);
     }
 
     public function canCreateSupplyRequest(): bool
@@ -791,11 +816,27 @@ new class extends Component
         return in_array(Auth::user()?->role, [Role::Purchaser, Role::Manager, Role::Admin], true);
     }
 
+    public function canEnterSupplySource(): bool
+    {
+        return in_array(Auth::user()?->role, [Role::Coordinator, Role::Manager, Role::Admin], true);
+    }
+
+    public function canEditSupplySource(SupplyRequest $request): bool
+    {
+        return Auth::check() && app(SupplyRequestWorkflow::class)->canEditSource(Auth::user(), $request);
+    }
+
+    public function updatedSupplyPurpose(): void
+    {
+        $this->supplyMachineId = null;
+        $this->supplyMouldId = null;
+    }
+
     public function openSupplyRequestForm(): void
     {
         $this->ensureAuthenticated();
         abort_unless($this->canCreateSupplyRequest(), 403);
-        $this->reset(['supplyRequestId', 'supplyDescription', 'supplyItemNumber', 'supplyQuantity', 'supplyReturnReason', 'supplyPhotos']);
+        $this->reset(['supplyRequestId', 'supplyDescription', 'supplyItemNumber', 'supplyQuantity', 'supplyPurpose', 'supplyMachineId', 'supplyMouldId', 'supplySource', 'supplyReturnReason', 'supplyPhotos']);
         $this->resetValidation();
         $this->showSupplyModal = true;
     }
@@ -810,6 +851,10 @@ new class extends Component
         $this->supplyDescription = $request->description;
         $this->supplyItemNumber = $request->item_number ?? '';
         $this->supplyQuantity = $request->quantity;
+        $this->supplyPurpose = $request->purpose_type ?? '';
+        $this->supplyMachineId = $request->machine_id;
+        $this->supplyMouldId = $request->mould_id;
+        $this->supplySource = $request->supplier_source ?? '';
         $this->supplyReturnReason = '';
         $this->supplyPhotos = [];
         $this->resetValidation();
@@ -823,6 +868,10 @@ new class extends Component
             'supplyDescription' => ['required', 'string', 'max:2000'],
             'supplyItemNumber' => ['nullable', 'string', 'max:255'],
             'supplyQuantity' => ['required', 'integer', 'between:1,1000000'],
+            'supplyPurpose' => ['required', Rule::in(['machine', 'mould', 'plant'])],
+            'supplyMachineId' => $this->supplyPurpose === 'machine' ? ['required', 'integer', Rule::exists('machines', 'id')] : ['nullable'],
+            'supplyMouldId' => $this->supplyPurpose === 'mould' ? ['required', 'integer', Rule::exists('moulds', 'id')] : ['nullable'],
+            'supplySource' => ['nullable', 'string', 'max:255'],
             'supplyPhotos' => ['array', 'max:5'],
             'supplyPhotos.*' => ['image', 'max:10240'],
             'supplyReturnReason' => [$return ? 'required' : 'nullable', 'string', 'max:2000'],
@@ -831,7 +880,13 @@ new class extends Component
             'description' => $validated['supplyDescription'],
             'item_number' => filled($validated['supplyItemNumber'] ?? null) ? $validated['supplyItemNumber'] : null,
             'quantity' => (int) $validated['supplyQuantity'],
+            'purpose_type' => $validated['supplyPurpose'],
+            'machine_id' => $validated['supplyPurpose'] === 'machine' ? (int) $validated['supplyMachineId'] : null,
+            'mould_id' => $validated['supplyPurpose'] === 'mould' ? (int) $validated['supplyMouldId'] : null,
         ];
+        if ($this->canEnterSupplySource()) {
+            $data['supplier_source'] = filled($validated['supplySource'] ?? null) ? trim($validated['supplySource']) : null;
+        }
         $workflow = app(SupplyRequestWorkflow::class);
         if ($this->supplyRequestId === null) {
             abort_if($return, 422);
@@ -849,6 +904,31 @@ new class extends Component
     {
         $this->ensureAuthenticated();
         app(SupplyRequestWorkflow::class)->advance($id, Auth::user(), $status);
+        unset($this->supplyRequests);
+        $this->flashMessage = $this->t('supply_saved');
+    }
+
+    public function editSupplySource(int $id): void
+    {
+        $this->ensureAuthenticated();
+        $workflow = app(SupplyRequestWorkflow::class);
+        $request = $workflow->visibleTo(Auth::user())->findOrFail($id);
+        abort_unless($workflow->canEditSource(Auth::user(), $request), 403);
+        $this->supplySourceRequestId = $request->id;
+        $this->supplySource = $request->supplier_source ?? '';
+        $this->resetValidation();
+        $this->showSupplySourceModal = true;
+    }
+
+    public function saveSupplySource(): void
+    {
+        $this->ensureAuthenticated();
+        $validated = $this->validate(['supplySource' => ['nullable', 'string', 'max:255']]);
+        abort_unless($this->supplySourceRequestId !== null, 422);
+        $source = filled($validated['supplySource'] ?? null) ? trim($validated['supplySource']) : null;
+        app(SupplyRequestWorkflow::class)->updateSource($this->supplySourceRequestId, Auth::user(), $source);
+        $this->showSupplySourceModal = false;
+        $this->supplySourceRequestId = null;
         unset($this->supplyRequests);
         $this->flashMessage = $this->t('supply_saved');
     }
@@ -2530,6 +2610,9 @@ new class extends Component
     @include('partials.footer')
     @if ($showSupplyModal)
         @include('partials.supply-request-form')
+    @endif
+    @if ($showSupplySourceModal)
+        @include('partials.supply-source-form')
     @endif
     @if ($mouldRepairLogId && ($logMould = $this->mouldRepairLog))
         <div wire:key="mould-repair-log-{{ $logMould->id }}" wire:click.self="closeMouldRepairLog" class="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/50 p-4">
