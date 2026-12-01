@@ -46,6 +46,8 @@ class UserResource extends Resource
                 Role::Coordinator->value => 'Koordinátor',
                 Role::Reparation->value => 'Szerszámjavítás',
                 Role::Maintenance->value => 'Termelési karbantartás',
+                Role::Manager->value => 'Manager',
+                Role::Purchaser->value => 'Beszerző',
             ])->required(),
         ]);
     }

@@ -8,12 +8,14 @@ use App\Models\Order;
 use App\Models\Photo;
 use App\Models\Product;
 use App\Models\SpecialPermissionRequest;
+use App\Models\SupplyRequest;
 use App\Models\User;
 use App\Notifications\OrderWorkflowNotification;
 use App\Notifications\MouldRepairNotification;
 use App\Notifications\SpecialPermissionNotification;
 use App\Support\MouldRepairWorkflow;
 use App\Support\MachineRepairWorkflow;
+use App\Support\SupplyRequestWorkflow;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -36,6 +38,22 @@ new class extends Component
 
     /** @var array<int, \Livewire\Features\SupportFileUploads\TemporaryUploadedFile> */
     public array $specialPhotos = [];
+
+    public bool $showSupplyModal = false;
+
+    #[Locked]
+    public ?int $supplyRequestId = null;
+
+    public string $supplyDescription = '';
+
+    public string $supplyItemNumber = '';
+
+    public $supplyQuantity = null;
+
+    public string $supplyReturnReason = '';
+
+    /** @var array<int, \Livewire\Features\SupportFileUploads\TemporaryUploadedFile> */
+    public array $supplyPhotos = [];
 
     /** @var array<int, string> */
     public array $decisionNotes = [];
@@ -244,7 +262,7 @@ new class extends Component
 
     public function isAdmin(): bool
     {
-        return Auth::user()?->role === Role::Admin;
+        return in_array(Auth::user()?->role, [Role::Admin, Role::Manager], true);
     }
 
     public function isProgrammer(): bool
@@ -275,7 +293,9 @@ new class extends Component
         return match ($tab) {
             'machines', 'orders', 'notifications', 'maintenance', 'calculators', 'help' => true,
             'tasks' => $this->isAdmin() || $this->canDo(Role::ASSIGN_ORDER) || $this->canDo(Role::CHECK_COLOR),
-            'moulds', 'products', 'admin_tasks' => $this->isAdmin(),
+            'moulds', 'products' => $this->isAdmin(),
+            'admin_tasks' => Auth::user()?->role === Role::Admin,
+            'supply_requests' => in_array(Auth::user()?->role, [Role::Admin, Role::Manager, Role::Coordinator, Role::Operator, Role::Maintenance, Role::Purchaser], true),
             default => false,
         };
     }
@@ -743,6 +763,94 @@ new class extends Component
     public function selectTab(string $tab): void
     {
         $this->activeTab = $this->canViewTab($tab) ? $tab : 'machines';
+    }
+
+    #[Computed]
+    public function supplyRequests()
+    {
+        $this->ensureAuthenticated();
+        abort_unless($this->canViewTab('supply_requests'), 403);
+
+        return app(SupplyRequestWorkflow::class)->visibleTo(Auth::user())
+            ->with(['requester', 'photos', 'events.user'])
+            ->latest('id')->get();
+    }
+
+    public function canCreateSupplyRequest(): bool
+    {
+        return Auth::check() && app(SupplyRequestWorkflow::class)->canCreate(Auth::user());
+    }
+
+    public function canReviewSupplyRequest(SupplyRequest $request): bool
+    {
+        return Auth::check() && app(SupplyRequestWorkflow::class)->canReview(Auth::user(), $request);
+    }
+
+    public function canAdvanceSupplyRequest(): bool
+    {
+        return in_array(Auth::user()?->role, [Role::Purchaser, Role::Manager, Role::Admin], true);
+    }
+
+    public function openSupplyRequestForm(): void
+    {
+        $this->ensureAuthenticated();
+        abort_unless($this->canCreateSupplyRequest(), 403);
+        $this->reset(['supplyRequestId', 'supplyDescription', 'supplyItemNumber', 'supplyQuantity', 'supplyReturnReason', 'supplyPhotos']);
+        $this->resetValidation();
+        $this->showSupplyModal = true;
+    }
+
+    public function editSupplyRequest(int $id): void
+    {
+        $this->ensureAuthenticated();
+        $workflow = app(SupplyRequestWorkflow::class);
+        $request = $workflow->visibleTo(Auth::user())->findOrFail($id);
+        abort_unless($workflow->canReview(Auth::user(), $request), 403);
+        $this->supplyRequestId = $request->id;
+        $this->supplyDescription = $request->description;
+        $this->supplyItemNumber = $request->item_number ?? '';
+        $this->supplyQuantity = $request->quantity;
+        $this->supplyReturnReason = '';
+        $this->supplyPhotos = [];
+        $this->resetValidation();
+        $this->showSupplyModal = true;
+    }
+
+    public function saveSupplyRequest(bool $return = false): void
+    {
+        $this->ensureAuthenticated();
+        $validated = $this->validate([
+            'supplyDescription' => ['required', 'string', 'max:2000'],
+            'supplyItemNumber' => ['nullable', 'string', 'max:255'],
+            'supplyQuantity' => ['required', 'integer', 'between:1,1000000'],
+            'supplyPhotos' => ['array', 'max:5'],
+            'supplyPhotos.*' => ['image', 'max:10240'],
+            'supplyReturnReason' => [$return ? 'required' : 'nullable', 'string', 'max:2000'],
+        ]);
+        $data = [
+            'description' => $validated['supplyDescription'],
+            'item_number' => filled($validated['supplyItemNumber'] ?? null) ? $validated['supplyItemNumber'] : null,
+            'quantity' => (int) $validated['supplyQuantity'],
+        ];
+        $workflow = app(SupplyRequestWorkflow::class);
+        if ($this->supplyRequestId === null) {
+            abort_if($return, 422);
+            $workflow->create(Auth::user(), $data, $this->supplyPhotos);
+        } else {
+            $workflow->review($this->supplyRequestId, Auth::user(), $data, $this->supplyPhotos, $return, $validated['supplyReturnReason'] ?? null);
+        }
+        $this->showSupplyModal = false;
+        $this->supplyPhotos = [];
+        unset($this->supplyRequests);
+        $this->flashMessage = $this->t('supply_saved');
+    }
+
+    public function advanceSupplyRequest(int $id, string $status): void
+    {
+        $this->ensureAuthenticated();
+        app(SupplyRequestWorkflow::class)->advance($id, Auth::user(), $status);
+        unset($this->supplyRequests);
+        $this->flashMessage = $this->t('supply_saved');
     }
 
     public function selectOrderGroup(string $group): void
@@ -1262,7 +1370,7 @@ new class extends Component
 
     public function decideSpecialPermission(int $requestId, bool $approve): void
     {
-        abort_unless($this->isAdmin(), 403);
+        abort_unless(Auth::user()?->role === Role::Admin, 403);
         $request = SpecialPermissionRequest::query()->where('status', 'pending')->findOrFail($requestId);
         $note = trim($this->decisionNotes[$requestId] ?? '');
         $request->update([
@@ -1380,7 +1488,7 @@ new class extends Component
     #[Computed]
     public function pendingSpecialPermissionCount(): int
     {
-        return $this->isAdmin() ? SpecialPermissionRequest::query()->where('status', 'pending')->count() : 0;
+        return Auth::user()?->role === Role::Admin ? SpecialPermissionRequest::query()->where('status', 'pending')->count() : 0;
     }
 
     public function specialRequestPhotos(int $requestId)
@@ -1581,6 +1689,7 @@ new class extends Component
             'product' => $data['product'] ?? '',
             'mould' => $data['mould'] ?? '',
             'machine' => $data['machine'] ?? '',
+            'id' => $data['supply_request_id'] ?? '',
         ];
 
         return match ($data['event'] ?? '') {
@@ -1601,6 +1710,12 @@ new class extends Component
             'machine_repair_requested' => $this->t('notification_machine_repair_requested', $replace),
             'machine_repair_awaiting_test' => $this->t('notification_machine_repair_awaiting_test', $replace),
             'machine_repair_test_failed' => $this->t('notification_machine_repair_test_failed', $replace),
+            'supply_coordinator_review' => $this->t('notification_supply_coordinator_review', $replace),
+            'supply_manager_review' => $this->t('notification_supply_manager_review', $replace),
+            'supply_returned' => $this->t('notification_supply_returned', $replace),
+            'supply_approved' => $this->t('notification_supply_approved', $replace),
+            'supply_ordered' => $this->t('notification_supply_ordered', $replace),
+            'supply_received' => $this->t('notification_supply_received', $replace),
             default => $this->t('notification_unknown'),
         };
     }
@@ -1987,7 +2102,7 @@ new class extends Component
         </div>
         <nav wire:poll.15s class="border-t border-slate-100" aria-label="Main">
             <div x-bind:class="menuOpen ? 'flex' : 'hidden md:flex'" class="mx-auto max-w-7xl flex-col gap-1 px-2 py-2 md:flex-row md:overflow-x-auto md:py-0 sm:px-4">
-                @foreach (['machines' => 'machines', 'tasks' => 'tasks', 'orders' => 'orders', 'notifications' => 'notifications', 'maintenance' => 'maintenance', 'calculators' => 'calculators', 'moulds' => 'moulds', 'products' => 'products', 'admin_tasks' => 'admin_tasks', 'help' => 'help'] as $tab => $label)
+                @foreach (['machines' => 'machines', 'tasks' => 'tasks', 'orders' => 'orders', 'supply_requests' => 'supply_requests', 'notifications' => 'notifications', 'maintenance' => 'maintenance', 'calculators' => 'calculators', 'moulds' => 'moulds', 'products' => 'products', 'admin_tasks' => 'admin_tasks', 'help' => 'help'] as $tab => $label)
                     @if ($this->canViewTab($tab))
                     <button wire:click="selectTab('{{ $tab }}')" x-on:click="menuOpen = false" @class(['shrink-0 whitespace-nowrap rounded-md px-4 py-3 text-left text-sm font-semibold transition md:rounded-none md:border-b-2', 'bg-teal-50 text-teal-700 md:border-teal-600 md:bg-transparent' => $activeTab === $tab, 'text-slate-600 hover:text-teal-700 md:border-transparent' => $activeTab !== $tab])>
                         {{ $this->t($label) }}
@@ -2217,7 +2332,7 @@ new class extends Component
                     @endforelse
                 </ul>
             </section>
-        @elseif ($activeTab === 'admin_tasks' && $this->isAdmin())
+        @elseif ($activeTab === 'admin_tasks' && Auth::user()?->role === \App\Enums\Role::Admin)
             <section wire:poll.15s class="space-y-4">
                 <h1 class="text-2xl font-bold text-slate-900">{{ $this->t('admin_tasks') }}</h1>
                 @forelse ($this->specialPermissionRequests as $specialRequest)
@@ -2252,6 +2367,8 @@ new class extends Component
                     <p class="rounded-xl bg-white p-6 text-sm text-slate-500">{{ $this->t('no_special_requests') }}</p>
                 @endforelse
             </section>
+        @elseif ($activeTab === 'supply_requests' && $this->canViewTab('supply_requests'))
+            @include('partials.supply-requests')
         @elseif ($activeTab === 'maintenance')
             <h1 class="text-2xl font-bold text-slate-900">{{ $this->t('maintenance') }}</h1>
             <p class="mt-3 rounded-xl bg-white p-6 text-sm text-slate-500">{{ $this->t('log_placeholder') }}</p>
@@ -2411,6 +2528,9 @@ new class extends Component
     </main>
 
     @include('partials.footer')
+    @if ($showSupplyModal)
+        @include('partials.supply-request-form')
+    @endif
     @if ($mouldRepairLogId && ($logMould = $this->mouldRepairLog))
         <div wire:key="mould-repair-log-{{ $logMould->id }}" wire:click.self="closeMouldRepairLog" class="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/50 p-4">
             <section wire:poll.15s role="dialog" aria-modal="true" aria-labelledby="mould-repair-log-title" class="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl bg-white shadow-xl">

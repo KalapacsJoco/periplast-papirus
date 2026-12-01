@@ -11,6 +11,8 @@ enum Role: string
     case Coordinator = 'coordinator';
     case Reparation = 'reparation';
     case Maintenance = 'maintenance';
+    case Manager = 'manager';
+    case Purchaser = 'purchaser';
 
     public const PERMISSION_ALL = '*';
 
@@ -44,12 +46,12 @@ enum Role: string
     public function permissions(): array
     {
         return match ($this) {
-            self::Admin => [self::PERMISSION_ALL],
+            self::Admin, self::Manager => [self::PERMISSION_ALL],
             self::Programmer => [self::ACTIVATE_ORDER, self::PAUSE_ORDER, self::INTERRUPT_ORDER],
             self::Operator => [self::START_MACHINE, self::STOP_MACHINE, self::REPORT_EQUIPMENT_WARNING, self::CHANGE_CAVITIES, self::CHECK_COLOR, self::ENTER_MEASURED_DATA],
             self::QualityManager => [self::CHECK_QUALITY, self::APPROVE_QUALITY, self::REQUEST_SPECIAL_PERMISSION, self::STOP_MACHINE, self::REPORT_EQUIPMENT_WARNING],
             self::Coordinator => [self::ASSIGN_ORDER, self::START_MACHINE, self::STOP_MACHINE, self::REPORT_EQUIPMENT_WARNING, self::CHANGE_CAVITIES, self::CHECK_QUALITY, self::CHECK_COLOR, self::ENTER_MEASURED_DATA],
-            self::Reparation, self::Maintenance => [],
+            self::Reparation, self::Maintenance, self::Purchaser => [],
         };
     }
 

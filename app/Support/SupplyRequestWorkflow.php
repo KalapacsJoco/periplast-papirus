@@ -1,0 +1,148 @@
+<?php
+
+namespace App\Support;
+
+use App\Enums\Role;
+use App\Models\Photo;
+use App\Models\SupplyRequest;
+use App\Models\User;
+use App\Notifications\SupplyRequestNotification;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
+use Throwable;
+
+class SupplyRequestWorkflow
+{
+    public function visibleTo(User $user): Builder
+    {
+        return SupplyRequest::query()->when(
+            ! in_array($user->role, [Role::Admin, Role::Coordinator], true),
+            fn (Builder $query) => match ($user->role) {
+                Role::Manager => $query->whereIn('status', ['manager_review', 'approved', 'ordered', 'received']),
+                Role::Purchaser => $query->whereIn('status', ['approved', 'ordered', 'received']),
+                default => $query->where('requested_by', $user->id),
+            },
+        );
+    }
+
+    public function canCreate(User $user): bool
+    {
+        return in_array($user->role, [Role::Admin, Role::Manager, Role::Coordinator, Role::Operator, Role::Maintenance], true);
+    }
+
+    public function canReview(User $user, SupplyRequest $request): bool
+    {
+        return match ($request->status) {
+            'coordinator_review' => in_array($user->role, [Role::Coordinator, Role::Admin], true),
+            'manager_review' => in_array($user->role, [Role::Manager, Role::Admin], true),
+            default => false,
+        };
+    }
+
+    /** @param array<int, UploadedFile> $photos */
+    public function create(User $actor, array $data, array $photos): void
+    {
+        abort_unless($this->canCreate($actor), 403);
+        $this->transactionWithPhotos(function (array &$paths) use ($actor, $data, $photos): void {
+            $direct = in_array($actor->role, [Role::Coordinator, Role::Manager, Role::Admin], true);
+            $request = SupplyRequest::create($data + [
+                'requested_by' => $actor->id,
+                'coordinated_by' => $direct ? $actor->id : null,
+                'status' => $direct ? 'manager_review' : 'coordinator_review',
+            ]);
+            $this->addPhotos($request, $actor, $photos, $paths);
+            $this->record($request, $actor, 'created');
+            $this->notify($request, $actor, $direct ? 'supply_manager_review' : 'supply_coordinator_review', $direct ? [Role::Manager] : [Role::Coordinator]);
+        });
+    }
+
+    /** @param array<int, UploadedFile> $photos */
+    public function review(int $id, User $actor, array $data, array $photos, bool $return = false, ?string $reason = null): void
+    {
+        $this->transactionWithPhotos(function (array &$paths) use ($id, $actor, $data, $photos, $return, $reason): void {
+            $request = SupplyRequest::query()->lockForUpdate()->findOrFail($id);
+            abort_unless($this->canReview($actor, $request), 403);
+            abort_unless(! $return || $request->status === 'manager_review', 422);
+            if ($return && blank($reason)) {
+                throw ValidationException::withMessages(['supplyReturnReason' => __('dashboard.supply_return_reason_required')]);
+            }
+            if ($request->photos()->count() + count($photos) > 5) {
+                throw ValidationException::withMessages(['supplyPhotos' => __('dashboard.supply_photos_limit')]);
+            }
+
+            $managerReview = $request->status === 'manager_review';
+            $request->update($data + [
+                'status' => $return ? 'coordinator_review' : ($managerReview ? 'approved' : 'manager_review'),
+                'coordinated_by' => $managerReview ? $request->coordinated_by : $actor->id,
+                'approved_by' => $managerReview && ! $return ? $actor->id : null,
+                'return_reason' => $return ? $reason : null,
+            ]);
+            $this->addPhotos($request, $actor, $photos, $paths);
+            $action = $return ? 'returned' : ($managerReview ? 'approved' : 'forwarded');
+            $this->record($request, $actor, $action, $return ? $reason : null);
+            $event = $return ? 'supply_returned' : ($managerReview ? 'supply_approved' : 'supply_manager_review');
+            $roles = $return ? [Role::Coordinator] : ($managerReview ? [Role::Purchaser] : [Role::Manager]);
+            $this->notify($request, $actor, $event, $roles);
+        });
+    }
+
+    public function advance(int $id, User $actor, string $status): void
+    {
+        abort_unless(in_array($actor->role, [Role::Purchaser, Role::Manager, Role::Admin], true), 403);
+        abort_unless(in_array($status, ['ordered', 'received'], true), 422);
+        DB::transaction(function () use ($id, $actor, $status): void {
+            $request = SupplyRequest::query()->lockForUpdate()->findOrFail($id);
+            abort_unless($request->status === ($status === 'ordered' ? 'approved' : 'ordered'), 422);
+            $request->update(['status' => $status]);
+            $this->record($request, $actor, $status);
+            $this->notify($request, $actor, 'supply_'.$status, [Role::Coordinator]);
+        }, 5);
+    }
+
+    private function record(SupplyRequest $request, User $actor, string $action, ?string $note = null): void
+    {
+        $request->events()->create([
+            'user_id' => $actor->id, 'action' => $action, 'description' => $request->description,
+            'item_number' => $request->item_number, 'quantity' => $request->quantity, 'note' => $note,
+        ]);
+    }
+
+    /** @param array<int, UploadedFile> $photos */
+    private function addPhotos(SupplyRequest $request, User $actor, array $photos, array &$paths): void
+    {
+        foreach ($photos as $photo) {
+            $attributes = Photo::attributesFromUpload($photo, $actor->id);
+            if (! is_string($attributes['path']) || $attributes['path'] === '') {
+                throw new \RuntimeException('Failed to store supply request photo.');
+            }
+            $paths[] = $attributes['path'];
+            $request->photos()->create($attributes);
+        }
+    }
+
+    private function transactionWithPhotos(callable $callback): void
+    {
+        $paths = [];
+        try {
+            DB::transaction(function () use ($callback, &$paths): void {
+                $callback($paths);
+            });
+        } catch (Throwable $exception) {
+            foreach ($paths as $path) {
+                if (! Storage::disk('local')->delete($path)) {
+                    report(new \RuntimeException('Failed to clean up a supply request photo.'));
+                }
+            }
+            throw $exception;
+        }
+    }
+
+    private function notify(SupplyRequest $request, User $actor, string $event, array $roles): void
+    {
+        User::query()->whereIn('role', array_map(fn (Role $role): string => $role->value, $roles))
+            ->each(fn (User $recipient) => $recipient->notify(new SupplyRequestNotification($request, $event, $actor->name)));
+    }
+}

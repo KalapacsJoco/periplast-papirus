@@ -23,6 +23,12 @@ A termelési protokollban újonnan rögzített géphibák és figyelmeztetések 
 
 A javítás idejére a gép leáll. Más nyitott bejelentés vagy korábban fennálló gépállapot nem szűnik meg egy javítás lezárásával. A termelés csak a meglévő feltételek teljesülésekor indul újra. A funkció használata előtt futtatni kell az új adatbázis-migrációt.
 
+## Szükségbejelentések
+
+Az operátor és a karbantartó szükségbejelentést küldhet leírással, opcionális cikkszámmal, darabszámmal és legfeljebb öt képpel. A koordinátor ellenőrzi és szükség szerint módosítja, majd továbbítja a managernek; a koordinátor saját bejelentése közvetlenül a managerhez kerül. A manager módosíthatja és jóváhagyhatja a bejelentést, vagy indoklással visszaküldheti a koordinátornak. Jóváhagyás után a beszerző megjelölheti megrendeltnek, majd beszerzettnek. A változtatások előzményei és az alkalmazáson belüli értesítések követik a folyamatot.
+
+A manager az üzemi felületen adminisztrátori jogosultságokkal rendelkezik, de az adminfelülethez nem fér hozzá és különleges engedélyről nem dönthet. Az új szerepköröket az adminisztrátor a felhasználókezelésben is kiválaszthatja. A használathoz futtatni kell az új adatbázis-migrációt.
+
 ## About Laravel
 
 Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:

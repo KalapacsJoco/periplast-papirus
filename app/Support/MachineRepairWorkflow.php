@@ -128,12 +128,12 @@ class MachineRepairWorkflow
 
     private function requireAssignedRole(User $actor, MachineIssue $issue): void
     {
-        abort_unless($actor->role === Role::Admin || $actor->role?->value === $issue->assigned_role, 403);
+        abort_unless(in_array($actor->role, [Role::Admin, Role::Manager], true) || $actor->role?->value === $issue->assigned_role, 403);
     }
 
     private function requireRole(User $actor, array $roles): void
     {
-        abort_unless($actor->role === Role::Admin || in_array($actor->role, $roles, true), 403);
+        abort_unless(in_array($actor->role, [Role::Admin, Role::Manager], true) || in_array($actor->role, $roles, true), 403);
     }
 
     private function notify(Machine $machine, string $event, string $actor, array $roles): void
