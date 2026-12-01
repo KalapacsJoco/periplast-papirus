@@ -13,6 +13,7 @@ use App\Notifications\OrderWorkflowNotification;
 use App\Notifications\MouldRepairNotification;
 use App\Notifications\SpecialPermissionNotification;
 use App\Support\MouldRepairWorkflow;
+use App\Support\MachineRepairWorkflow;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -152,6 +153,15 @@ new class extends Component
     public array $repairAllCavitiesWork = [];
 
     public array $repairReopenRoles = [];
+
+    public array $machineRepairDescriptions = [];
+    public array $machineRepairPriorities = [];
+    public array $machineRepairRoles = [];
+    public array $machineRepairWorkDescriptions = [];
+    public array $machineRepairHours = [];
+    public array $machineRepairMinutes = [];
+    public array $machineRepairTestNotes = [];
+    public array $machineRepairReopenRoles = [];
 
     #[Locked]
     public string $tabId = '';
@@ -400,7 +410,9 @@ new class extends Component
     #[Computed]
     public function machineLog(): ?Machine
     {
-        return $this->machineLogId === null ? null : Machine::query()->find($this->machineLogId);
+        return $this->machineLogId === null ? null : Machine::query()->with([
+            'issues' => fn ($query) => $query->with(['order', 'reporter', 'requester', 'attempts.repairer', 'attempts.tester'])->latest('id'),
+        ])->find($this->machineLogId);
     }
 
     public function openMouldRepairLog(int $mouldId): void
@@ -425,18 +437,91 @@ new class extends Component
     public function openMachineLog(int $machineId): void
     {
         $this->ensureAuthenticated();
-        $this->machineLogId = Machine::query()->findOrFail($machineId)->id;
-        $this->machineLogTab = 'repairs';
+        $machine = Machine::query()->findOrFail($machineId);
+        $this->machineLogId = $machine->id;
+        $this->machineLogTab = $machine->issues()->where('status', 'pending')->exists() ? 'warnings' : 'repairs';
+        unset($this->machineLog);
     }
 
     public function closeMachineLog(): void
     {
         $this->machineLogId = null;
+        unset($this->machineLog);
     }
 
     public function selectMachineLogTab(string $tab): void
     {
         $this->machineLogTab = in_array($tab, ['repairs', 'warnings', 'maintenance', 'notes'], true) ? $tab : 'repairs';
+    }
+
+    public function dismissMachineIssue(int $issueId): void
+    {
+        $this->ensureAuthenticated();
+        app(MachineRepairWorkflow::class)->dismiss($issueId, Auth::user());
+        unset($this->machineLog, $this->machines);
+        $this->flashMessage = $this->t('repair_saved');
+    }
+
+    public function assignMachineRepair(int $issueId): void
+    {
+        $this->ensureAuthenticated();
+        $validated = $this->validate([
+            "machineRepairDescriptions.$issueId" => ['required', 'string', 'max:2000'],
+            "machineRepairPriorities.$issueId" => ['required', 'integer', 'between:1,5'],
+            "machineRepairRoles.$issueId" => ['required', Rule::in([Role::Reparation->value, Role::Maintenance->value])],
+        ]);
+        app(MachineRepairWorkflow::class)->assign($issueId, Auth::user(), $validated['machineRepairDescriptions'][$issueId], (int) $validated['machineRepairPriorities'][$issueId], Role::from($validated['machineRepairRoles'][$issueId]));
+        unset($this->machineRepairDescriptions[$issueId], $this->machineRepairPriorities[$issueId], $this->machineRepairRoles[$issueId], $this->machineLog, $this->machines);
+        $this->flashMessage = $this->t('repair_saved');
+    }
+
+    public function setMachineRepairWorkStatus(int $issueId, string $status): void
+    {
+        $this->ensureAuthenticated();
+        app(MachineRepairWorkflow::class)->setWorkStatus($issueId, Auth::user(), $status);
+        unset($this->machineLog);
+        $this->flashMessage = $this->t('repair_saved');
+    }
+
+    public function finishMachineRepair(int $issueId): void
+    {
+        $this->ensureAuthenticated();
+        $validated = $this->validate([
+            "machineRepairWorkDescriptions.$issueId" => ['required', 'string', 'max:2000'],
+            "machineRepairHours.$issueId" => ['required', 'integer', 'between:0,10000'],
+            "machineRepairMinutes.$issueId" => ['required', 'integer', 'between:0,59'],
+        ]);
+        $minutes = (int) $validated['machineRepairHours'][$issueId] * 60 + (int) $validated['machineRepairMinutes'][$issueId];
+        if ($minutes < 1) {
+            $this->addError("machineRepairMinutes.$issueId", $this->t('repair_duration_required'));
+
+            return;
+        }
+        app(MachineRepairWorkflow::class)->finish($issueId, Auth::user(), $validated['machineRepairWorkDescriptions'][$issueId], $minutes);
+        unset($this->machineRepairWorkDescriptions[$issueId], $this->machineRepairHours[$issueId], $this->machineRepairMinutes[$issueId], $this->machineLog);
+        $this->flashMessage = $this->t('repair_saved');
+    }
+
+    public function testMachineRepair(int $issueId, bool $passed): void
+    {
+        $this->ensureAuthenticated();
+        $validated = $this->validate([
+            "machineRepairTestNotes.$issueId" => [$passed ? 'nullable' : 'required', 'string', 'max:2000'],
+        ]);
+        app(MachineRepairWorkflow::class)->test($issueId, Auth::user(), $passed, $validated['machineRepairTestNotes'][$issueId] ?? null);
+        unset($this->machineRepairTestNotes[$issueId], $this->machineLog, $this->machines);
+        $this->flashMessage = $this->t('repair_saved');
+    }
+
+    public function reopenMachineRepair(int $issueId): void
+    {
+        $this->ensureAuthenticated();
+        $validated = $this->validate([
+            "machineRepairReopenRoles.$issueId" => ['required', Rule::in([Role::Reparation->value, Role::Maintenance->value])],
+        ]);
+        app(MachineRepairWorkflow::class)->reopen($issueId, Auth::user(), Role::from($validated['machineRepairReopenRoles'][$issueId]));
+        unset($this->machineRepairReopenRoles[$issueId], $this->machineLog);
+        $this->flashMessage = $this->t('repair_saved');
     }
 
     public function dismissMouldWarning(int $mouldId): void
@@ -1434,18 +1519,18 @@ new class extends Component
             $restoreCavities => ['active_cavities' => $problem['equipment']->cavity_count],
             default => [],
         };
-        if ($type === 'mould_issue') {
+        if (in_array($type, ['mould_issue', 'machine_issue', 'other'], true)) {
             DB::transaction(function () use ($order, $validated, $type, $note, $meta, $stop, $changeCavities): void {
                 $order->appendProtocolEntry($validated['protocolCurrentQuantity'], $type, $note, $meta);
-                $this->reportMouldIssue($order, $stop, $note, $changeCavities);
-            });
+                if ($type === 'mould_issue') {
+                    $this->reportMouldIssue($order, $stop, $note, $changeCavities);
+                } else {
+                    app(MachineRepairWorkflow::class)->report($order, Auth::user(), $note, $stop);
+                }
+            }, 5);
         } else {
             $order->appendProtocolEntry($validated['protocolCurrentQuantity'], $type, $note, $meta);
             match ($type) {
-                'machine_issue', 'other' => $order->machine?->update([
-                    'status' => $stop ? 'stopped' : 'warning',
-                    'problem_description' => $note,
-                ]),
                 'resolved' => $this->resolveProblem($problem, $target),
                 default => null,
             };
@@ -1495,6 +1580,7 @@ new class extends Component
             'actor' => $data['actor'] ?? '',
             'product' => $data['product'] ?? '',
             'mould' => $data['mould'] ?? '',
+            'machine' => $data['machine'] ?? '',
         ];
 
         return match ($data['event'] ?? '') {
@@ -1511,6 +1597,10 @@ new class extends Component
             'repair_requested' => $this->t('notification_repair_requested', $replace),
             'repair_awaiting_test' => $this->t('notification_repair_awaiting_test', $replace),
             'repair_test_failed' => $this->t('notification_repair_test_failed', $replace),
+            'machine_issue_reported' => $this->t('notification_machine_issue_reported', $replace),
+            'machine_repair_requested' => $this->t('notification_machine_repair_requested', $replace),
+            'machine_repair_awaiting_test' => $this->t('notification_machine_repair_awaiting_test', $replace),
+            'machine_repair_test_failed' => $this->t('notification_machine_repair_test_failed', $replace),
             default => $this->t('notification_unknown'),
         };
     }
@@ -1787,6 +1877,9 @@ new class extends Component
         $faulty = ['warning', 'stopped', 'broken', 'inactive', 'maintenance', 'standby', 'needs_repair', 'under_repair'];
 
         foreach (['machine' => $order->machine, 'mould' => $order->mould] as $target => $equipment) {
+            if ($target === 'machine' && $equipment?->issues()->whereNotIn('status', ['dismissed', 'completed'])->exists()) {
+                continue;
+            }
             if ($target === 'mould' && $equipment?->repairRequests()->where('status', '!=', 'completed')->exists()) {
                 continue;
             }
@@ -2345,7 +2438,7 @@ new class extends Component
     @endif
     @if ($machineLogId && ($logMachine = $this->machineLog))
         <div wire:key="machine-log-{{ $logMachine->id }}" wire:click.self="closeMachineLog" class="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/50 p-4">
-            <section role="dialog" aria-modal="true" aria-labelledby="machine-log-title" class="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl bg-white shadow-xl">
+            <section wire:poll.15s role="dialog" aria-modal="true" aria-labelledby="machine-log-title" class="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl bg-white shadow-xl">
                 <div class="flex items-start justify-between gap-3 border-b-4 border-teal-600 px-5 py-4">
                     <div>
                         <h2 id="machine-log-title" class="text-xl font-bold text-slate-900">{{ $this->t('machine_log') }}</h2>
@@ -2355,7 +2448,11 @@ new class extends Component
                 </div>
                 @include('partials.log-tabs', ['selectAction' => 'selectMachineLogTab', 'currentTab' => $machineLogTab])
                 <div class="overflow-y-auto p-5">
-                    <p class="text-sm text-slate-500">{{ $this->t('log_placeholder') }}</p>
+                    @if (in_array($machineLogTab, ['repairs', 'warnings'], true))
+                        @include('partials.machine-log-issues', ['machine' => $logMachine])
+                    @else
+                        <p class="text-sm text-slate-500">{{ $this->t('log_placeholder') }}</p>
+                    @endif
                 </div>
             </section>
         </div>

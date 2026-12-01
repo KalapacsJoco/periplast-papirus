@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Validation\ValidationException;
 
 class Machine extends Model
 {
@@ -16,6 +17,20 @@ class Machine extends Model
 
     protected static function booted(): void
     {
+        static::saving(function (Machine $machine): void {
+            if (! $machine->exists || ! $machine->isDirty('status') || ! in_array($machine->status, ['active', 'warning', 'setup'], true)) {
+                return;
+            }
+
+            $openIssues = $machine->issues()->whereNotIn('status', ['dismissed', 'completed']);
+            if (in_array($machine->status, ['warning', 'setup'], true)) {
+                $openIssues->where(fn ($query) => $query->where('status', '!=', 'pending')->orWhere('stops_production', true));
+            }
+            if ($openIssues->exists()) {
+                throw ValidationException::withMessages(['status' => __('dashboard.machine_repair_open_blocks_status')]);
+            }
+        });
+
         static::updated(function (Machine $machine): void {
             if (! $machine->wasChanged('status')) {
                 return;
@@ -45,6 +60,11 @@ class Machine extends Model
     public function errors(): HasMany
     {
         return $this->hasMany(Error::class);
+    }
+
+    public function issues(): HasMany
+    {
+        return $this->hasMany(MachineIssue::class);
     }
 
     public function orders(): HasMany

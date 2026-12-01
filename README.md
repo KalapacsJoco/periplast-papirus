@@ -17,6 +17,12 @@ A gép részleteinél a felszerelt szerszám „Javítási napló” gombjával 
 
 A javítás elrendelése leállítja a szerszámhoz kapcsolódó termelést. A szerszám csak akkor lesz újra aktív, ha minden nyitott javítás sikeres ellenőrzéssel lezárult, és azóta nem jelentettek újabb, még kérelmezésre váró hibát. A rendszer a meglévő termelési feltételek szerint oldja fel az automatikus leállítást. A használathoz futtatni kell az új adatbázis-migrációt a szokásos telepítési folyamat részeként.
 
+## Gépnapló és gépjavítás
+
+A termelési protokollban újonnan rögzített géphibák és figyelmeztetések automatikusan megjelennek a gépnapló Figyelmeztetések lapján. A koordinátor bejelentésenként dönthet úgy, hogy nem szükséges javítás, vagy sürgősség megadásával a javító-, illetve karbantartó csapathoz rendelheti a feladatot. A kijelölt csapat rögzíti a munkát; a javítás lezárásához próba és minőségellenőrzés szükséges. Sikertelen próbát a koordinátor visszaküldhet javításra. A bejelentések és javítási előzmények a gépnaplóban maradnak.
+
+A javítás idejére a gép leáll. Más nyitott bejelentés vagy korábban fennálló gépállapot nem szűnik meg egy javítás lezárásával. A termelés csak a meglévő feltételek teljesülésekor indul újra. A funkció használata előtt futtatni kell az új adatbázis-migrációt.
+
 ## About Laravel
 
 Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:

@@ -12,6 +12,7 @@ use App\Notifications\OrderWorkflowNotification;
 use App\Notifications\MouldRepairNotification;
 use App\Notifications\SpecialPermissionNotification;
 use App\Support\MouldRepairWorkflow;
+use App\Support\MachineRepairWorkflow;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -547,7 +548,7 @@ unset($__errorArgs, $__bag); ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendB
     <?php endif; ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
     <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if($machineLogId && ($logMachine = $this->machineLog)): ?>
         <div <?php \Livewire\Features\SupportCompiledWireKeys\SupportCompiledWireKeys::$currentLoop['key'] = 'machine-log-'.e($logMachine->id).''; ?>wire:key="machine-log-<?php echo e($logMachine->id); ?>" wire:click.self="closeMachineLog" class="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/50 p-4">
-            <section role="dialog" aria-modal="true" aria-labelledby="machine-log-title" class="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl bg-white shadow-xl">
+            <section wire:poll.15s role="dialog" aria-modal="true" aria-labelledby="machine-log-title" class="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl bg-white shadow-xl">
                 <div class="flex items-start justify-between gap-3 border-b-4 border-teal-600 px-5 py-4">
                     <div>
                         <h2 id="machine-log-title" class="text-xl font-bold text-slate-900"><?php echo e($this->t('machine_log')); ?></h2>
@@ -557,7 +558,11 @@ unset($__errorArgs, $__bag); ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendB
                 </div>
                 <?php echo $__env->make('partials.log-tabs', ['selectAction' => 'selectMachineLogTab', 'currentTab' => $machineLogTab], array_diff_key(get_defined_vars(), ['__data' => 1, '__path' => 1]))->render(); ?>
                 <div class="overflow-y-auto p-5">
-                    <p class="text-sm text-slate-500"><?php echo e($this->t('log_placeholder')); ?></p>
+                    <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if(in_array($machineLogTab, ['repairs', 'warnings'], true)): ?>
+                        <?php echo $__env->make('partials.machine-log-issues', ['machine' => $logMachine], array_diff_key(get_defined_vars(), ['__data' => 1, '__path' => 1]))->render(); ?>
+                    <?php else: ?>
+                        <p class="text-sm text-slate-500"><?php echo e($this->t('log_placeholder')); ?></p>
+                    <?php endif; ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
                 </div>
             </section>
         </div>

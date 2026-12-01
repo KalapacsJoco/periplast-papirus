@@ -5,7 +5,9 @@ use App\Models\Machine;
 use App\Models\Mould;
 use App\Models\Order;
 use App\Models\Product;
+use App\Support\MachineRepairWorkflow;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Validation\ValidationException;
 
@@ -460,16 +462,22 @@ Route::post('/orders/{id}/protocol-entry', function (Request $request, $id) {
     $validated = $request->validate([
         'current_quantity' => 'required|integer|min:0',
         'entry_type' => 'required|in:quality_check,order_status,machine_issue,mould_issue,product_status,protocol_update,note,parameter_change,machine_status,mould_status,production_update,assignment,task_started,issue',
-        'note' => 'nullable|string|max:2000',
+        'note' => 'nullable|required_if:entry_type,machine_issue|string|max:2000',
         'meta' => 'nullable|array',
+        'meta.stops_production' => 'sometimes|boolean',
     ]);
 
     $order = Order::findOrFail($id);
-    $order = $order->appendProtocolEntry((int) $validated['current_quantity'],
-        $validated['entry_type'],
-        $validated['note'] ?? null,
-        $validated['meta'] ?? [],
-    );
+    DB::transaction(function () use ($order, $validated, $request): void {
+        $order->appendProtocolEntry((int) $validated['current_quantity'],
+            $validated['entry_type'],
+            $validated['note'] ?? null,
+            $validated['meta'] ?? [],
+        );
+        if ($validated['entry_type'] === 'machine_issue') {
+            app(MachineRepairWorkflow::class)->report($order, $request->user(), $validated['note'], (bool) data_get($validated, 'meta.stops_production', false));
+        }
+    }, 5);
 
     return $order->load([
         'machine:id,name,status,problem_description',

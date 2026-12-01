@@ -30,7 +30,7 @@ class MouldRepairWorkflow
             ]);
             $mould->update(['status' => 'under_repair']);
             $this->notify($mould, 'repair_requested', $actor, [Role::Programmer, $role]);
-        });
+        }, 5);
     }
 
     public function dismissWarning(int $mouldId, User $actor): void
@@ -45,7 +45,7 @@ class MouldRepairWorkflow
                 'body' => __('dashboard.warning_dismissed_note', ['problem' => $mould->problem_description ?? '-']),
             ]);
             $mould->update(['status' => 'active', 'problem_description' => null]);
-        });
+        }, 5);
     }
 
     public function setWorkStatus(int $requestId, User $actor, string $status): void
@@ -122,7 +122,7 @@ class MouldRepairWorkflow
             $mould = Mould::query()->lockForUpdate()->findOrFail($mouldId);
             $request = MouldRepairRequest::query()->where('mould_id', $mould->id)->lockForUpdate()->findOrFail($requestId);
             $callback($request, $mould);
-        });
+        }, 5);
     }
 
     private function requireAssignedRole(User $actor, MouldRepairRequest $request): void

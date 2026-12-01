@@ -36,6 +36,13 @@ class OrderAutomaticPauseTest extends TestCase
             $table->timestamps();
         });
 
+        Schema::create('machine_issues', function (Blueprint $table): void {
+            $table->id();
+            $table->foreignId('machine_id');
+            $table->string('status');
+            $table->boolean('stops_production');
+        });
+
         Schema::create('moulds', function (Blueprint $table): void {
             $table->id();
             $table->string('name');
