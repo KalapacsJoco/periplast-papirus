@@ -16,10 +16,13 @@ class Color extends Model
         'code',
         'description',
         'is_active',
+        'in_barrel',
     ];
 
     protected $casts = [
         'is_active' => 'boolean',
+        'in_use' => 'boolean',
+        'in_barrel' => 'boolean',
     ];
 
     public function products(): HasMany

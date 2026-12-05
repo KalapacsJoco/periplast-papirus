@@ -164,6 +164,12 @@ return [
     'peripherals' => 'Perifériák',
     'materials' => 'Anyagok',
     'colors' => 'Színek',
+    'color_barrel_filter' => 'Tárolás',
+    'color_barrel_all' => 'Összes használatban lévő szín',
+    'color_in_barrel' => 'Hordóban',
+    'color_not_in_barrel' => 'Nincs hordóban',
+    'color_place' => 'Tárolási hely',
+    'color_no_active' => 'Nincs a szűrőnek megfelelő, használatban lévő szín.',
     'moulds' => 'Szerszámok',
     'products' => 'Termékek',
     'orders' => 'Megrendelők',
@@ -493,7 +499,7 @@ return [
             'title' => '1. Mire való az alkalmazás?',
             'items' => [
                 'A Papirus a fröccsöntő gépek és a hozzájuk tartozó megrendelők élő követésére szolgál: látni, melyik gépen mi fut, hol tart a termelés, van-e hiba vagy figyelmeztetés, és hogy a mért értékek megfelelnek-e az elvártnak.',
-                'Az oldal 15 másodpercenként magától frissül, nem kell újratölteni. Jobb felül a nyelv magyar és német között váltható, a kijelentkezés is ott található. Telefonon a menü a fejléc gombjával nyitható le, a gépek kártyákként jelennek meg.',
+                'Az oldal 15 másodpercenként magától frissül, nem kell újratölteni. A nyelv magyar és német között váltható, a kijelentkezés is ott található. Telefonon a menü a fejléc gombjával nyitható le, a gépek kártyákként jelennek meg.',
             ],
         ],
         [

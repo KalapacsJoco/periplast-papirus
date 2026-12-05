@@ -1,6 +1,7 @@
 <?php
 use App\Auth\TabAuthentication;
 use App\Enums\Role;
+use App\Models\Color;
 use App\Models\FacilityMaintenanceOccurrence;
 use App\Models\FacilityMaintenancePlan;
 use App\Models\Machine;
@@ -16,6 +17,7 @@ use App\Notifications\SpecialPermissionNotification;
 use App\Support\MouldRepairWorkflow;
 use App\Support\MachineRepairWorkflow;
 use App\Support\FacilityMaintenanceWorkflow;
+use App\Support\ColorUsageSynchronizer;
 use App\Support\SupplyRequestWorkflow;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
@@ -331,6 +333,8 @@ unset($__errorArgs, $__bag); ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendB
                 </div>
 
             </section>
+        <?php elseif($activeTab === 'machines' && $productionSection === 'colors'): ?>
+            <?php echo $__env->make('partials.production-colors', array_diff_key(get_defined_vars(), ['__data' => 1, '__path' => 1]))->render(); ?>
         <?php elseif($activeTab === 'machines'): ?>
             <section>
                 <h1 class="text-2xl font-bold text-slate-900"><?php echo e($this->t($productionSection)); ?></h1>

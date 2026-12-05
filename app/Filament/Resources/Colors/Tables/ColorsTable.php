@@ -18,6 +18,8 @@ class ColorsTable
                 TextColumn::make('name')->searchable()->sortable(),
                 TextColumn::make('code')->searchable(),
                 IconColumn::make('is_active')->boolean(),
+                IconColumn::make('in_use')->label('Használatban')->boolean(),
+                IconColumn::make('in_barrel')->label('Hordóban')->boolean(),
                 TextColumn::make('updated_at')->dateTime()->sortable(),
             ])
             ->recordActions([EditAction::make()])

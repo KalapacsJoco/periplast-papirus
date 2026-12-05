@@ -2,6 +2,7 @@
 
 use App\Auth\TabAuthentication;
 use App\Enums\Role;
+use App\Models\Color;
 use App\Models\FacilityMaintenanceOccurrence;
 use App\Models\FacilityMaintenancePlan;
 use App\Models\Machine;
@@ -17,6 +18,7 @@ use App\Notifications\SpecialPermissionNotification;
 use App\Support\MouldRepairWorkflow;
 use App\Support\MachineRepairWorkflow;
 use App\Support\FacilityMaintenanceWorkflow;
+use App\Support\ColorUsageSynchronizer;
 use App\Support\SupplyRequestWorkflow;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
@@ -37,6 +39,8 @@ new class extends Component
     public string $activeTab = 'machines';
 
     public string $productionSection = 'machines';
+
+    public string $colorBarrelFilter = 'all';
 
     public string $maintenanceSection = 'facility';
 
@@ -998,6 +1002,23 @@ new class extends Component
         $this->productionSection = $section;
     }
 
+    public function updatedColorBarrelFilter(string $filter): void
+    {
+        abort_unless(in_array($filter, ['all', 'barrel', 'shelf'], true), 422);
+    }
+
+    #[Computed]
+    public function productionColors()
+    {
+        $this->ensureAuthenticated();
+        app(ColorUsageSynchronizer::class)->sync();
+
+        return Color::query()->where('in_use', true)
+            ->when($this->colorBarrelFilter === 'barrel', fn ($query) => $query->where('in_barrel', true))
+            ->when($this->colorBarrelFilter === 'shelf', fn ($query) => $query->where('in_barrel', false))
+            ->orderBy('name')->orderBy('id')->get();
+    }
+
     public function updatedProductionSection(string $section): void
     {
         abort_unless(in_array($section, ['machines', 'peripherals', 'materials', 'colors'], true), 422);
@@ -1856,6 +1877,7 @@ new class extends Component
             'status' => 'setup',
             'problem_description' => null,
         ]);
+        app(ColorUsageSynchronizer::class)->sync();
         $order->appendProtocolEntry($order->current_quantity, 'task_started', $this->t('task_started_note'));
 
         $this->flashMessage = $this->t('task_started');
@@ -2628,6 +2650,8 @@ new class extends Component
                 </div>
 
             </section>
+        @elseif ($activeTab === 'machines' && $productionSection === 'colors')
+            @include('partials.production-colors')
         @elseif ($activeTab === 'machines')
             <section>
                 <h1 class="text-2xl font-bold text-slate-900">{{ $this->t($productionSection) }}</h1>

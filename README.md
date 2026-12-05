@@ -39,6 +39,10 @@ Az ismétlések az első esedékességhez igazodnak; a hónap utolsó napjaira e
 
 A használathoz futtatni kell az adatbázis-migrációkat. Az automatikus kiosztáshoz a Laravel ütemezőjét percenként kell futtatni (`php artisan schedule:run`); a `maintenance:generate-facility` parancs az esedékes feladatokat hozza létre, és az üzemi karbantartási oldal megnyitása is pótolja az elmaradt kiosztásokat.
 
+## Termelésben használt színek
+
+A Termelés / Színek lap a ténylegesen futó gépek színeit mutatja, és hordós vagy nem hordós tárolás szerint szűrhető. A szüneteltetett, szerelés alatti és még el nem indított rendelések nem számítanak használatnak. A rendelésen megadott szín az irányadó; ha ott nincs szín, a termék színét használja a rendszer. Az `in_use` mezőt a termelési állapotok alapján a rendszer kezeli; az `in_barrel` mező a Filament színadatlapján állítható. A használathoz futtatni kell az új adatbázis-migrációt.
+
 ## About Laravel
 
 Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
