@@ -19,6 +19,73 @@ class MachineRepairWorkflowTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_reports_from_machine_log_use_the_existing_issue_workflow(): void
+    {
+        Notification::fake();
+        $operator = User::factory()->create(['role' => Role::Operator]);
+        $coordinator = User::factory()->create(['role' => Role::Coordinator]);
+        [$machine, $order] = $this->equipment();
+
+        $log = Livewire::actingAs($operator)->test('production-dashboard')
+            ->call('openMachineLog', $machine->id)
+            ->call('selectMachineLogTab', 'warnings')
+            ->assertSee('Új figyelmeztetés vagy hibabejelentés')
+            ->call('reportEquipmentIssue', 'machine')->assertHasErrors(['equipmentIssueDescription'])
+            ->set('equipmentIssueDescription', 'Valve warning')
+            ->call('reportEquipmentIssue', 'machine')->assertHasNoErrors()
+            ->assertSee('Valve warning');
+
+        $warning = $machine->issues()->firstOrFail();
+        $this->assertNull($warning->order_id);
+        $this->assertSame($operator->id, $warning->reported_by);
+        $this->assertSame('warning', $machine->fresh()->status);
+        $this->assertSame('in_progress', $order->fresh()->status);
+        Notification::assertSentTo($coordinator, MachineRepairNotification::class);
+
+        $log->set('equipmentIssueType', 'fault')
+            ->set('equipmentIssueDescription', 'Broken pump')
+            ->call('reportEquipmentIssue', 'machine')->assertHasNoErrors()
+            ->assertSee('Broken pump');
+        $this->assertSame('stopped', $machine->fresh()->status);
+        $this->assertSame('paused', $order->fresh()->status);
+
+        Livewire::actingAs($coordinator)->test('production-dashboard')
+            ->call('dismissMachineIssue', $warning->id)->assertHasNoErrors();
+        $this->assertSame('stopped', $machine->fresh()->status);
+    }
+
+    public function test_machine_log_reports_work_without_an_order_and_require_permission(): void
+    {
+        Notification::fake();
+        $machine = Machine::create(['name' => 'Standalone', 'type' => 'Test', 'status' => 'active']);
+        $operator = User::factory()->create(['role' => Role::Operator]);
+        $programmer = User::factory()->create(['role' => Role::Programmer]);
+
+        Livewire::actingAs($operator)->test('production-dashboard')
+            ->set('equipmentIssueDescription', 'Missing log')
+            ->call('reportEquipmentIssue', 'machine')->assertStatus(422);
+        Livewire::actingAs($operator)->test('production-dashboard')
+            ->call('openMachineLog', $machine->id)
+            ->set('equipmentIssueDescription', 'Invalid type')
+            ->set('equipmentIssueType', 'invalid')
+            ->call('reportEquipmentIssue', 'machine')->assertHasErrors(['equipmentIssueType']);
+
+        Livewire::actingAs($programmer)->test('production-dashboard')
+            ->call('openMachineLog', $machine->id)->call('selectMachineLogTab', 'warnings')
+            ->assertDontSee('Új figyelmeztetés vagy hibabejelentés')
+            ->set('equipmentIssueDescription', 'Not allowed')
+            ->call('reportEquipmentIssue', 'machine')->assertForbidden();
+        $this->assertSame(0, $machine->issues()->count());
+
+        Livewire::actingAs($operator)->test('production-dashboard')
+            ->call('openMachineLog', $machine->id)
+            ->set('equipmentIssueDescription', 'Standalone fault')
+            ->set('equipmentIssueType', 'fault')
+            ->call('reportEquipmentIssue', 'machine')->assertHasNoErrors();
+        $this->assertSame('stopped', $machine->fresh()->status);
+        $this->assertNull($machine->issues()->firstOrFail()->order_id);
+    }
+
     public function test_report_is_visible_and_coordinator_can_dismiss_it(): void
     {
         Notification::fake();

@@ -26,6 +26,78 @@ class MouldRepairWorkflowTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_mould_log_reports_update_status_pause_orders_and_keep_history(): void
+    {
+        Notification::fake();
+        $operator = User::factory()->create(['role' => Role::Operator]);
+        $coordinator = User::factory()->create(['role' => Role::Coordinator]);
+        $mould = $this->mould('active');
+        $machine = Machine::create(['name' => 'Machine', 'type' => 'Test', 'status' => 'active']);
+        $product = Product::create(['name' => 'Product', 'code' => 'TEST']);
+        $order = Order::factory()->create([
+            'machine_id' => $machine->id, 'mould_id' => $mould->id, 'product_id' => $product->id,
+            'status' => 'in_progress', 'production_protocol' => [],
+        ]);
+
+        $log = Livewire::actingAs($operator)->test('production-dashboard')
+            ->call('openMouldRepairLog', $mould->id)
+            ->call('selectMouldLogTab', 'warnings')
+            ->assertSee('Új figyelmeztetés vagy hibabejelentés')
+            ->set('equipmentIssueDescription', 'Small scratch')
+            ->call('reportEquipmentIssue', 'mould')->assertHasNoErrors()
+            ->assertSee('Small scratch');
+        $this->assertSame('warning', $mould->fresh()->status);
+        $this->assertSame('in_progress', $order->fresh()->status);
+        Notification::assertSentTo($coordinator, MouldRepairNotification::class, fn ($notification) => $notification->toArray($coordinator)['event'] === 'mould_issue_reported');
+
+        $log->set('equipmentIssueType', 'fault')->set('equipmentIssueDescription', 'Cracked insert')
+            ->call('reportEquipmentIssue', 'mould')->assertHasNoErrors();
+        $this->assertSame('needs_repair', $mould->fresh()->status);
+        $this->assertSame('paused', $order->fresh()->status);
+
+        $log->set('equipmentIssueDescription', 'Another warning')
+            ->call('reportEquipmentIssue', 'mould')->assertHasNoErrors()
+            ->call('selectMouldLogTab', 'notes')
+            ->assertSee('Small scratch')->assertSee('Cracked insert')->assertSee('Another warning');
+        $this->assertSame('needs_repair', $mould->fresh()->status);
+        $this->assertStringContainsString('Cracked insert', $mould->fresh()->problem_description);
+        $this->assertStringContainsString('Another warning', $mould->fresh()->problem_description);
+        $this->assertSame('paused', $order->fresh()->status);
+        $this->assertSame(3, $mould->fresh()->repair_issue_version);
+        $this->assertSame($operator->id, $mould->notes()->firstOrFail()->user_id);
+    }
+
+    public function test_mould_log_report_requires_permission_and_does_not_clear_an_open_repair(): void
+    {
+        Notification::fake();
+        $operator = User::factory()->create(['role' => Role::Operator]);
+        $programmer = User::factory()->create(['role' => Role::Programmer]);
+        $coordinator = User::factory()->create(['role' => Role::Coordinator]);
+        $mould = $this->mould('warning');
+        $this->createRequest($coordinator, $mould, 'maintenance');
+        $request = $mould->repairRequests()->firstOrFail();
+
+        Livewire::actingAs($programmer)->test('production-dashboard')
+            ->call('openMouldRepairLog', $mould->id)->call('selectMouldLogTab', 'warnings')
+            ->assertDontSee('Új figyelmeztetés vagy hibabejelentés')
+            ->set('equipmentIssueDescription', 'Not allowed')
+            ->call('reportEquipmentIssue', 'mould')->assertForbidden();
+        $this->assertSame(0, $mould->notes()->count());
+
+        Livewire::actingAs($operator)->test('production-dashboard')
+            ->call('openMouldRepairLog', $mould->id)
+            ->set('equipmentIssueDescription', 'New crack')
+            ->set('equipmentIssueType', 'fault')
+            ->call('reportEquipmentIssue', 'mould')->assertHasNoErrors();
+        $this->assertSame('under_repair', $mould->fresh()->status);
+        $this->assertGreaterThan($request->issue_version, $mould->fresh()->repair_issue_version);
+        $worker = User::factory()->create(['role' => Role::Maintenance]);
+        $this->finish($worker, $request, 'Old fault fixed');
+        Livewire::actingAs($operator)->test('production-dashboard')->call('testMouldRepair', $request->id, true)->assertHasNoErrors();
+        $this->assertSame('needs_repair', $mould->fresh()->status);
+        $this->assertSame('New crack', $mould->fresh()->problem_description);
+    }
+
     public function test_repair_is_assigned_worked_on_and_tested_before_reactivation(): void
     {
         Notification::fake();

@@ -11,6 +11,34 @@ use Illuminate\Support\Facades\DB;
 
 class MouldRepairWorkflow
 {
+    public function report(int $mouldId, User $actor, string $description, bool $stop, ?int $activeCavities = null, ?string $historyEntry = null): void
+    {
+        DB::transaction(function () use ($mouldId, $actor, $description, $stop, $activeCavities, $historyEntry): void {
+            $mould = Mould::query()->lockForUpdate()->findOrFail($mouldId);
+            $hasOpenRepair = $mould->repairRequests()->where('status', '!=', 'completed')->exists();
+            $status = $hasOpenRepair ? 'under_repair' : ($stop ? 'needs_repair' : 'warning');
+            if (! $stop && ! $hasOpenRepair && in_array($mould->status, ['needs_repair', 'under_repair', 'standby'], true)) {
+                $status = $mould->status;
+            }
+            $problemDescription = ! $stop && $mould->status === 'needs_repair' && $mould->problem_description
+                ? $mould->problem_description."\n".$description
+                : $description;
+            $mould->update([
+                'status' => $status,
+                'problem_description' => $problemDescription,
+                'repair_issue_version' => $mould->repair_issue_version + 1,
+            ] + ($activeCavities !== null ? ['active_cavityes' => $activeCavities] : []));
+
+            if ($historyEntry !== null) {
+                $mould->notes()->create(['user_id' => $actor->id, 'body' => $historyEntry]);
+            }
+
+            if (in_array($actor->role, [Role::Operator, Role::Coordinator], true)) {
+                $this->notify($mould, 'mould_issue_reported', $actor, [Role::Coordinator]);
+            }
+        }, 5);
+    }
+
     public function create(int $mouldId, User $actor, string $description, int $priority, Role $role): void
     {
         $this->requireRole($actor, [Role::Coordinator]);

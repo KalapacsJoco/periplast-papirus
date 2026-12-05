@@ -1,4 +1,5 @@
 <div class="space-y-4">
+    @include('partials.equipment-issue-form', ['equipment' => 'mould'])
     @if ($mould->status === 'warning')
         <div class="rounded-lg border border-amber-300 bg-amber-50 p-4">
             <p class="text-sm font-bold text-amber-900">{{ $this->t('warning_active') }}</p>

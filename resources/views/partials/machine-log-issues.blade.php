@@ -1,4 +1,7 @@
 <div class="space-y-4">
+    @if ($machineLogTab === 'warnings')
+        @include('partials.equipment-issue-form', ['equipment' => 'machine'])
+    @endif
     @php($issues = $machine->issues->filter(fn ($issue) => $machineLogTab === 'warnings' ? in_array($issue->status, ['pending', 'dismissed'], true) : ! in_array($issue->status, ['pending', 'dismissed'], true)))
     @forelse ($issues as $issue)
         <div wire:key="machine-issue-{{ $issue->id }}" class="rounded-lg border border-slate-200 p-4">

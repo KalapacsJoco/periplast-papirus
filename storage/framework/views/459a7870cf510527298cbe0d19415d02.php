@@ -1,4 +1,5 @@
 <div class="space-y-4">
+    <?php echo $__env->make('partials.equipment-issue-form', ['equipment' => 'mould'], array_diff_key(get_defined_vars(), ['__data' => 1, '__path' => 1]))->render(); ?>
     <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if($mould->status === 'warning'): ?>
         <div class="rounded-lg border border-amber-300 bg-amber-50 p-4">
             <p class="text-sm font-bold text-amber-900"><?php echo e($this->t('warning_active')); ?></p>

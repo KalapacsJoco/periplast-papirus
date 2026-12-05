@@ -11,7 +11,6 @@ use App\Models\SpecialPermissionRequest;
 use App\Models\SupplyRequest;
 use App\Models\User;
 use App\Notifications\OrderWorkflowNotification;
-use App\Notifications\MouldRepairNotification;
 use App\Notifications\SpecialPermissionNotification;
 use App\Support\MouldRepairWorkflow;
 use App\Support\MachineRepairWorkflow;
@@ -88,6 +87,12 @@ new class extends Component
     public ?int $machineLogId = null;
 
     public string $machineLogTab = 'repairs';
+
+    public string $equipmentIssueDescription = '';
+
+    public string $equipmentIssueType = 'warning';
+
+    public bool $equipmentIssueSaved = false;
 
     /** @var array<int, string> */
     public array $mouldNotes = [];
@@ -455,6 +460,7 @@ new class extends Component
         $this->ensureAuthenticated();
         $this->mouldRepairLogId = Mould::query()->findOrFail($mouldId)->id;
         $this->mouldLogTab = 'repairs';
+        $this->resetEquipmentIssueForm();
         unset($this->mouldRepairLog);
     }
 
@@ -475,6 +481,7 @@ new class extends Component
         $machine = Machine::query()->findOrFail($machineId);
         $this->machineLogId = $machine->id;
         $this->machineLogTab = $machine->issues()->where('status', 'pending')->exists() ? 'warnings' : 'repairs';
+        $this->resetEquipmentIssueForm();
         unset($this->machineLog);
     }
 
@@ -487,6 +494,47 @@ new class extends Component
     public function selectMachineLogTab(string $tab): void
     {
         $this->machineLogTab = in_array($tab, ['repairs', 'warnings', 'maintenance', 'notes'], true) ? $tab : 'repairs';
+    }
+
+    private function resetEquipmentIssueForm(): void
+    {
+        $this->equipmentIssueDescription = '';
+        $this->equipmentIssueType = 'warning';
+        $this->equipmentIssueSaved = false;
+        $this->resetValidation(['equipmentIssueDescription', 'equipmentIssueType']);
+    }
+
+    public function reportEquipmentIssue(string $equipment): void
+    {
+        $this->ensureAuthenticated();
+        abort_unless(in_array($equipment, ['machine', 'mould'], true), 422);
+        $validated = $this->validate([
+            'equipmentIssueDescription' => ['required', 'string', 'max:2000'],
+            'equipmentIssueType' => ['required', Rule::in(['warning', 'fault'])],
+        ]);
+        $stop = $validated['equipmentIssueType'] === 'fault';
+        $this->ensurePermission($stop ? Role::STOP_MACHINE : Role::REPORT_EQUIPMENT_WARNING);
+
+        if ($equipment === 'machine') {
+            abort_unless($this->machineLogId !== null, 422);
+            app(MachineRepairWorkflow::class)->reportForMachine($this->machineLogId, Auth::user(), $validated['equipmentIssueDescription'], $stop);
+            unset($this->machineLog);
+        } else {
+            abort_unless($this->mouldRepairLogId !== null, 422);
+            app(MouldRepairWorkflow::class)->report(
+                $this->mouldRepairLogId,
+                Auth::user(),
+                $validated['equipmentIssueDescription'],
+                $stop,
+                historyEntry: $this->t($stop ? 'equipment_issue_fault' : 'equipment_issue_warning').': '.$validated['equipmentIssueDescription'],
+            );
+            unset($this->mouldRepairLog, $this->moulds);
+        }
+
+        unset($this->machines, $this->detailMachine, $this->expandedMachine);
+        $this->resetEquipmentIssueForm();
+        $this->equipmentIssueSaved = true;
+        $this->flashMessage = $this->t('equipment_issue_saved');
     }
 
     public function dismissMachineIssue(int $issueId): void
@@ -1725,7 +1773,9 @@ new class extends Component
             DB::transaction(function () use ($order, $validated, $type, $note, $meta, $stop, $changeCavities): void {
                 $order->appendProtocolEntry($validated['protocolCurrentQuantity'], $type, $note, $meta);
                 if ($type === 'mould_issue') {
-                    $this->reportMouldIssue($order, $stop, $note, $changeCavities);
+                    if ($order->mould_id) {
+                        app(MouldRepairWorkflow::class)->report($order->mould_id, Auth::user(), $note, $stop, $changeCavities ? (int) $this->protocolActiveCavities : null);
+                    }
                 } else {
                     app(MachineRepairWorkflow::class)->report($order, Auth::user(), $note, $stop);
                 }
@@ -1746,26 +1796,6 @@ new class extends Component
         $this->protocolActiveCavities = null;
         $this->protocolCurrentQuantity = null;
         $this->flashMessage = $this->t('protocol_entry_saved');
-    }
-
-    private function reportMouldIssue(Order $order, bool $stop, string $note, bool $changeCavities): void
-    {
-        if (! $order->mould_id) {
-            return;
-        }
-
-        $mould = Mould::query()->lockForUpdate()->findOrFail($order->mould_id);
-        $hasOpenRepair = $mould->repairRequests()->where('status', '!=', 'completed')->exists();
-        $mould->update([
-            'status' => $hasOpenRepair ? 'under_repair' : ($stop ? 'needs_repair' : 'warning'),
-            'problem_description' => $note,
-            'repair_issue_version' => $mould->repair_issue_version + 1,
-        ] + ($changeCavities ? ['active_cavityes' => $this->protocolActiveCavities] : []));
-
-        if (in_array(Auth::user()->role, [Role::Operator, Role::Coordinator], true)) {
-            User::query()->where('role', Role::Coordinator->value)
-                ->each(fn (User $coordinator) => $coordinator->notify(new MouldRepairNotification($mould, 'mould_issue_reported', Auth::user()->name)));
-        }
     }
 
     public function markNotificationsRead(): void

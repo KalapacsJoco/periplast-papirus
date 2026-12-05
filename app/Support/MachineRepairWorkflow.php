@@ -14,18 +14,25 @@ class MachineRepairWorkflow
 {
     public function report(Order $order, ?User $actor, string $description, bool $stop): void
     {
-        $machine = Machine::query()->lockForUpdate()->findOrFail($order->machine_id);
-        $previous = $machine->issues()->whereNotIn('status', ['dismissed', 'completed'])->oldest('id')->first();
-        $machine->issues()->create([
-            'order_id' => $order->id,
-            'reported_by' => $actor?->id,
-            'description' => $description,
-            'stops_production' => $stop,
-            'previous_status' => $previous?->previous_status ?? $machine->status,
-            'previous_problem_description' => $previous ? $previous->previous_problem_description : $machine->problem_description,
-        ]);
-        $this->syncMachine($machine);
-        $this->notify($machine, 'machine_issue_reported', $actor?->name ?? 'API', [Role::Coordinator]);
+        $this->reportForMachine($order->machine_id, $actor, $description, $stop, $order->id);
+    }
+
+    public function reportForMachine(int $machineId, ?User $actor, string $description, bool $stop, ?int $orderId = null): void
+    {
+        DB::transaction(function () use ($machineId, $actor, $description, $stop, $orderId): void {
+            $machine = Machine::query()->lockForUpdate()->findOrFail($machineId);
+            $previous = $machine->issues()->whereNotIn('status', ['dismissed', 'completed'])->oldest('id')->first();
+            $machine->issues()->create([
+                'order_id' => $orderId,
+                'reported_by' => $actor?->id,
+                'description' => $description,
+                'stops_production' => $stop,
+                'previous_status' => $previous?->previous_status ?? $machine->status,
+                'previous_problem_description' => $previous ? $previous->previous_problem_description : $machine->problem_description,
+            ]);
+            $this->syncMachine($machine);
+            $this->notify($machine, 'machine_issue_reported', $actor?->name ?? 'API', [Role::Coordinator]);
+        }, 5);
     }
 
     public function dismiss(int $issueId, User $actor): void
