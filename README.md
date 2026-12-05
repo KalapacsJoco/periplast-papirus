@@ -31,6 +31,14 @@ A bejelentésben kötelező megadni, hogy géphez, szerszámhoz vagy általában
 
 A manager az üzemi felületen adminisztrátori jogosultságokkal rendelkezik, de az adminfelülethez nem fér hozzá és különleges engedélyről nem dönthet. Az új szerepköröket az adminisztrátor a felhasználókezelésben is kiválaszthatja. A használathoz futtatni kell az új adatbázis-migrációt.
 
+## Üzemi karbantartások
+
+A Karbantartások menü Üzemi karbantartások lapján a koordinátor, adminisztrátor vagy manager egyszeri, heti, havi, féléves és éves tervet hozhat létre, az első esedékesség és egy felelős vagy több, sorrendben rotáló operátor, koordinátor és karbantartó megadásával. A kiosztott személy értesítést kap, és a feladatnál rögzítheti a kezdést, befejezést és az elvégzett munkát. A dátumok és a korábbi feladatok megmaradnak. A módosítás új ütemezést és rotációt indít; a módosítás vagy törlés a már létrejött, nyitott feladatokat sem változtatja meg.
+
+Az ismétlések az első esedékességhez igazodnak; a hónap utolsó napjaira eső feladatok rövidebb hónapban a hónap utolsó napján esedékesek. Az elmaradt időszakok külön feladatként megmaradnak. A gép- és szerszámkarbantartás almenük egyelőre üresek.
+
+A használathoz futtatni kell az adatbázis-migrációkat. Az automatikus kiosztáshoz a Laravel ütemezőjét percenként kell futtatni (`php artisan schedule:run`); a `maintenance:generate-facility` parancs az esedékes feladatokat hozza létre, és az üzemi karbantartási oldal megnyitása is pótolja az elmaradt kiosztásokat.
+
 ## About Laravel
 
 Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:

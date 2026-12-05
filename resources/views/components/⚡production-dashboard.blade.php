@@ -2,6 +2,8 @@
 
 use App\Auth\TabAuthentication;
 use App\Enums\Role;
+use App\Models\FacilityMaintenanceOccurrence;
+use App\Models\FacilityMaintenancePlan;
 use App\Models\Machine;
 use App\Models\Mould;
 use App\Models\Order;
@@ -14,6 +16,7 @@ use App\Notifications\OrderWorkflowNotification;
 use App\Notifications\SpecialPermissionNotification;
 use App\Support\MouldRepairWorkflow;
 use App\Support\MachineRepairWorkflow;
+use App\Support\FacilityMaintenanceWorkflow;
 use App\Support\SupplyRequestWorkflow;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
@@ -34,6 +37,29 @@ new class extends Component
     public string $activeTab = 'machines';
 
     public string $productionSection = 'machines';
+
+    public string $maintenanceSection = 'facility';
+
+    public bool $showMaintenanceForm = false;
+
+    #[Locked]
+    public ?int $maintenancePlanId = null;
+
+    public string $maintenanceTitle = '';
+
+    public string $maintenanceDescription = '';
+
+    public string $maintenanceFrequency = 'once';
+
+    public string $maintenanceFirstDueDate = '';
+
+    public string $maintenanceAssignment = 'single';
+
+    public string $maintenanceAssigneeCandidate = '';
+
+    public array $maintenanceAssigneeIds = [];
+
+    public array $maintenanceCompletionNotes = [];
 
     public string $specialReason = '';
 
@@ -826,6 +852,143 @@ new class extends Component
     public function selectTab(string $tab): void
     {
         $this->activeTab = $this->canViewTab($tab) ? $tab : 'machines';
+    }
+
+    public function selectMaintenanceSection(string $section): void
+    {
+        abort_unless(in_array($section, ['facility', 'machine', 'mould'], true), 422);
+        $this->maintenanceSection = $section;
+    }
+
+    public function updatedMaintenanceSection(string $section): void
+    {
+        abort_unless(in_array($section, ['facility', 'machine', 'mould'], true), 422);
+    }
+
+    public function canManageFacilityMaintenance(): bool
+    {
+        return $this->isAdmin() || Auth::user()?->role === Role::Coordinator;
+    }
+
+    private function ensureFacilityMaintenanceManager(): void
+    {
+        $this->ensureAuthenticated();
+        abort_unless($this->canManageFacilityMaintenance(), 403);
+    }
+
+    #[Computed]
+    public function maintenanceAssignees()
+    {
+        return User::query()->whereIn('role', [Role::Coordinator->value, Role::Operator->value, Role::Maintenance->value])
+            ->orderBy('name')->orderBy('id')->get(['id', 'name', 'role']);
+    }
+
+    #[Computed]
+    public function facilityMaintenancePlans()
+    {
+        $this->ensureAuthenticated();
+
+        return FacilityMaintenancePlan::query()->where('active', true)->latest('id')->get();
+    }
+
+    #[Computed]
+    public function facilityMaintenanceOccurrences()
+    {
+        $this->ensureAuthenticated();
+        app(FacilityMaintenanceWorkflow::class)->generateDue();
+
+        return FacilityMaintenanceOccurrence::query()->orderByDesc('due_date')->orderByDesc('id')->get();
+    }
+
+    public function openMaintenanceForm(?int $planId = null): void
+    {
+        $this->ensureFacilityMaintenanceManager();
+        $plan = $planId === null ? null : FacilityMaintenancePlan::query()->where('active', true)->findOrFail($planId);
+        $this->maintenancePlanId = $plan?->id;
+        $this->maintenanceTitle = $plan?->title ?? '';
+        $this->maintenanceDescription = $plan?->description ?? '';
+        $this->maintenanceFrequency = $plan?->frequency ?? 'once';
+        $this->maintenanceFirstDueDate = $plan?->next_due_date?->format('Y-m-d') ?? now(config('app.display_timezone'))->toDateString();
+        $this->maintenanceAssigneeIds = $plan?->assignee_ids ?? [];
+        $this->maintenanceAssignment = count($this->maintenanceAssigneeIds) > 1 ? 'rotation' : 'single';
+        $this->maintenanceAssigneeCandidate = '';
+        $this->resetValidation();
+        $this->showMaintenanceForm = true;
+    }
+
+    public function addMaintenanceAssignee(): void
+    {
+        $this->ensureFacilityMaintenanceManager();
+        $validated = $this->validate([
+            'maintenanceAssigneeCandidate' => ['required', 'integer', Rule::exists('users', 'id')->whereIn('role', [Role::Coordinator->value, Role::Operator->value, Role::Maintenance->value])],
+        ]);
+        $id = (int) $validated['maintenanceAssigneeCandidate'];
+        if (! in_array($id, $this->maintenanceAssigneeIds, true)) {
+            $this->maintenanceAssigneeIds[] = $id;
+        }
+        $this->maintenanceAssigneeCandidate = '';
+    }
+
+    public function removeMaintenanceAssignee(int $index): void
+    {
+        $this->ensureFacilityMaintenanceManager();
+        abort_unless(array_key_exists($index, $this->maintenanceAssigneeIds), 422);
+        array_splice($this->maintenanceAssigneeIds, $index, 1);
+    }
+
+    public function moveMaintenanceAssignee(int $index, int $direction): void
+    {
+        $this->ensureFacilityMaintenanceManager();
+        $other = $index + $direction;
+        abort_unless(in_array($direction, [-1, 1], true) && isset($this->maintenanceAssigneeIds[$index], $this->maintenanceAssigneeIds[$other]), 422);
+        [$this->maintenanceAssigneeIds[$index], $this->maintenanceAssigneeIds[$other]] = [$this->maintenanceAssigneeIds[$other], $this->maintenanceAssigneeIds[$index]];
+    }
+
+    public function saveMaintenancePlan(): void
+    {
+        $this->ensureFacilityMaintenanceManager();
+        $validated = $this->validate([
+            'maintenanceTitle' => ['required', 'string', 'max:255'],
+            'maintenanceDescription' => ['nullable', 'string', 'max:2000'],
+            'maintenanceFrequency' => ['required', Rule::in(['once', 'weekly', 'monthly', 'semiannual', 'annual'])],
+            'maintenanceFirstDueDate' => ['required', 'date_format:Y-m-d', 'after_or_equal:'.now(config('app.display_timezone'))->toDateString()],
+            'maintenanceAssignment' => ['required', Rule::in(['single', 'rotation'])],
+            'maintenanceAssigneeIds' => ['required', 'array', $this->maintenanceAssignment === 'single' ? 'size:1' : 'min:2'],
+            'maintenanceAssigneeIds.*' => ['required', 'integer', 'distinct', Rule::exists('users', 'id')->whereIn('role', [Role::Coordinator->value, Role::Operator->value, Role::Maintenance->value])],
+        ]);
+        app(FacilityMaintenanceWorkflow::class)->create(Auth::user(), [
+            'title' => $validated['maintenanceTitle'],
+            'description' => $validated['maintenanceDescription'] ?? '',
+            'frequency' => $validated['maintenanceFrequency'],
+            'first_due_date' => $validated['maintenanceFirstDueDate'],
+            'assignee_ids' => array_map('intval', $validated['maintenanceAssigneeIds']),
+        ], $this->maintenancePlanId);
+        $this->showMaintenanceForm = false;
+        unset($this->facilityMaintenancePlans, $this->facilityMaintenanceOccurrences, $this->unreadNotificationCount);
+        $this->flashMessage = $this->t('facility_maintenance_saved');
+    }
+
+    public function deactivateMaintenancePlan(int $planId): void
+    {
+        $this->ensureFacilityMaintenanceManager();
+        app(FacilityMaintenanceWorkflow::class)->deactivate(Auth::user(), $planId);
+        unset($this->facilityMaintenancePlans, $this->facilityMaintenanceOccurrences, $this->unreadNotificationCount);
+        $this->flashMessage = $this->t('facility_maintenance_deleted');
+    }
+
+    public function startFacilityMaintenance(int $occurrenceId): void
+    {
+        $this->ensureAuthenticated();
+        app(FacilityMaintenanceWorkflow::class)->start(Auth::user(), $occurrenceId);
+        unset($this->facilityMaintenanceOccurrences);
+    }
+
+    public function finishFacilityMaintenance(int $occurrenceId): void
+    {
+        $this->ensureAuthenticated();
+        $validated = $this->validate(["maintenanceCompletionNotes.$occurrenceId" => ['nullable', 'string', 'max:2000']]);
+        app(FacilityMaintenanceWorkflow::class)->finish(Auth::user(), $occurrenceId, $validated['maintenanceCompletionNotes'][$occurrenceId] ?? null);
+        unset($this->maintenanceCompletionNotes[$occurrenceId], $this->facilityMaintenanceOccurrences);
     }
 
     public function selectProductionSection(string $section): void
@@ -1814,6 +1977,8 @@ new class extends Component
             'mould' => $data['mould'] ?? '',
             'machine' => $data['machine'] ?? '',
             'id' => $data['supply_request_id'] ?? '',
+            'title' => $data['maintenance_title'] ?? '',
+            'date' => $data['due_date'] ?? '',
         ];
 
         return match ($data['event'] ?? '') {
@@ -1834,6 +1999,7 @@ new class extends Component
             'machine_repair_requested' => $this->t('notification_machine_repair_requested', $replace),
             'machine_repair_awaiting_test' => $this->t('notification_machine_repair_awaiting_test', $replace),
             'machine_repair_test_failed' => $this->t('notification_machine_repair_test_failed', $replace),
+            'facility_maintenance_assigned' => $this->t('notification_facility_maintenance_assigned', $replace),
             'supply_coordinator_review' => $this->t('notification_supply_coordinator_review', $replace),
             'supply_manager_review' => $this->t('notification_supply_manager_review', $replace),
             'supply_returned' => $this->t('notification_supply_returned', $replace),
@@ -2515,8 +2681,23 @@ new class extends Component
         @elseif ($activeTab === 'supply_requests' && $this->canViewTab('supply_requests'))
             @include('partials.supply-requests')
         @elseif ($activeTab === 'maintenance')
-            <h1 class="text-2xl font-bold text-slate-900">{{ $this->t('maintenance') }}</h1>
-            <p class="mt-3 rounded-xl bg-white p-6 text-sm text-slate-500">{{ $this->t('log_placeholder') }}</p>
+            <section>
+                <h1 class="mb-5 text-2xl font-bold text-slate-900">{{ $this->t('maintenance') }}</h1>
+                <nav class="mb-4 flex flex-wrap gap-2" aria-label="{{ $this->t('maintenance') }}">
+                    @foreach (['facility', 'machine', 'mould'] as $section)
+                        <button type="button" wire:click="selectMaintenanceSection('{{ $section }}')" @class([
+                            'rounded-lg border px-4 py-2 text-sm font-semibold transition',
+                            'border-teal-700 bg-teal-700 text-white' => $maintenanceSection === $section,
+                            'border-slate-200 bg-white text-slate-700 hover:border-teal-400 hover:bg-teal-50' => $maintenanceSection !== $section,
+                        ]) aria-pressed="{{ $maintenanceSection === $section ? 'true' : 'false' }}">{{ $this->t('maintenance_section_'.$section) }}</button>
+                    @endforeach
+                </nav>
+                @if ($maintenanceSection === 'facility')
+                    @include('partials.facility-maintenance')
+                @else
+                    <p class="rounded-xl bg-white p-6 text-sm text-slate-500">{{ $this->t('log_placeholder') }}</p>
+                @endif
+            </section>
         @elseif ($activeTab === 'help')
             <section class="space-y-4">
                 <h1 class="text-2xl font-bold text-slate-900">{{ $this->t('help') }}</h1>

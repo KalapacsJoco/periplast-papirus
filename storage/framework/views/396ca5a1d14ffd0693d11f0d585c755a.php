@@ -1,6 +1,8 @@
 <?php
 use App\Auth\TabAuthentication;
 use App\Enums\Role;
+use App\Models\FacilityMaintenanceOccurrence;
+use App\Models\FacilityMaintenancePlan;
 use App\Models\Machine;
 use App\Models\Mould;
 use App\Models\Order;
@@ -10,10 +12,10 @@ use App\Models\SpecialPermissionRequest;
 use App\Models\SupplyRequest;
 use App\Models\User;
 use App\Notifications\OrderWorkflowNotification;
-use App\Notifications\MouldRepairNotification;
 use App\Notifications\SpecialPermissionNotification;
 use App\Support\MouldRepairWorkflow;
 use App\Support\MachineRepairWorkflow;
+use App\Support\FacilityMaintenanceWorkflow;
 use App\Support\SupplyRequestWorkflow;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
@@ -386,8 +388,23 @@ unset($__errorArgs, $__bag); ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendB
         <?php elseif($activeTab === 'supply_requests' && $this->canViewTab('supply_requests')): ?>
             <?php echo $__env->make('partials.supply-requests', array_diff_key(get_defined_vars(), ['__data' => 1, '__path' => 1]))->render(); ?>
         <?php elseif($activeTab === 'maintenance'): ?>
-            <h1 class="text-2xl font-bold text-slate-900"><?php echo e($this->t('maintenance')); ?></h1>
-            <p class="mt-3 rounded-xl bg-white p-6 text-sm text-slate-500"><?php echo e($this->t('log_placeholder')); ?></p>
+            <section>
+                <h1 class="mb-5 text-2xl font-bold text-slate-900"><?php echo e($this->t('maintenance')); ?></h1>
+                <nav class="mb-4 flex flex-wrap gap-2" aria-label="<?php echo e($this->t('maintenance')); ?>">
+                    <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php \Livewire\Features\SupportCompiledWireKeys\SupportCompiledWireKeys::openLoop(); ?><?php endif; ?><?php $__currentLoopData = ['facility', 'machine', 'mould']; $__env->addLoop($__currentLoopData); foreach($__currentLoopData as $section): $__env->incrementLoopIndices(); $loop = $__env->getLastLoop(); ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><?php \Livewire\Features\SupportCompiledWireKeys\SupportCompiledWireKeys::startLoopIteration(); ?><?php endif; ?>
+                        <button type="button" wire:click="selectMaintenanceSection('<?php echo e($section); ?>')" class="<?php echo \Illuminate\Support\Arr::toCssClasses([
+                            'rounded-lg border px-4 py-2 text-sm font-semibold transition',
+                            'border-teal-700 bg-teal-700 text-white' => $maintenanceSection === $section,
+                            'border-slate-200 bg-white text-slate-700 hover:border-teal-400 hover:bg-teal-50' => $maintenanceSection !== $section,
+                        ]); ?>" aria-pressed="<?php echo e($maintenanceSection === $section ? 'true' : 'false'); ?>"><?php echo e($this->t('maintenance_section_'.$section)); ?></button>
+                    <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><?php \Livewire\Features\SupportCompiledWireKeys\SupportCompiledWireKeys::endLoop(); ?><?php endif; ?><?php endforeach; $__env->popLoop(); $loop = $__env->getLastLoop(); ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php \Livewire\Features\SupportCompiledWireKeys\SupportCompiledWireKeys::closeLoop(); ?><?php endif; ?>
+                </nav>
+                <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if($maintenanceSection === 'facility'): ?>
+                    <?php echo $__env->make('partials.facility-maintenance', array_diff_key(get_defined_vars(), ['__data' => 1, '__path' => 1]))->render(); ?>
+                <?php else: ?>
+                    <p class="rounded-xl bg-white p-6 text-sm text-slate-500"><?php echo e($this->t('log_placeholder')); ?></p>
+                <?php endif; ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
+            </section>
         <?php elseif($activeTab === 'help'): ?>
             <section class="space-y-4">
                 <h1 class="text-2xl font-bold text-slate-900"><?php echo e($this->t('help')); ?></h1>
