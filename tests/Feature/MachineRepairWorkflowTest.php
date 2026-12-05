@@ -19,6 +19,48 @@ class MachineRepairWorkflowTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_setup_machine_has_a_blue_background_even_when_mould_stops_the_order(): void
+    {
+        $operator = User::factory()->create(['role' => Role::Operator]);
+        $machine = Machine::create(['name' => 'Setup machine', 'type' => 'Test', 'status' => 'setup']);
+        $stopped = Machine::create(['name' => 'Stopped machine', 'type' => 'Test', 'status' => 'stopped']);
+        $mould = Mould::create(['name' => 'Standby mould', 'number' => 'TEST', 'status' => 'standby']);
+        $product = Product::create(['name' => 'Product', 'code' => 'TEST']);
+        $order = Order::factory()->create([
+            'machine_id' => $machine->id, 'mould_id' => $mould->id, 'product_id' => $product->id,
+            'status' => 'in_progress', 'activated_at' => null, 'requested_status' => 'interrupted',
+            'qm_approved_at' => null, 'production_protocol' => [],
+        ]);
+
+        $dashboard = Livewire::actingAs($operator)->test('production-dashboard');
+        $this->assertSame('stopped', $dashboard->instance()->machineState($dashboard->instance()->machines->find($machine->id)));
+        [$row, $card] = $this->machineClasses($dashboard->html(), $machine->id);
+        $this->assertStringContainsString('[&>td]:bg-blue-50', $row);
+        $this->assertStringNotContainsString('[&>td]:bg-red-50', $row);
+        $this->assertStringNotContainsString('[&>td]:bg-rose-100', $row);
+        $this->assertStringContainsString('[&>td]:!border-red-600', $row);
+        $this->assertStringContainsString('bg-blue-50', $card);
+        $this->assertStringNotContainsString('bg-red-50', $card);
+        $this->assertStringNotContainsString('bg-rose-100', $card);
+        $this->assertStringContainsString('!border-red-600', $card);
+
+        [$stoppedRow, $stoppedCard] = $this->machineClasses($dashboard->html(), $stopped->id);
+        $this->assertStringContainsString('[&>td]:bg-red-50', $stoppedRow);
+        $this->assertStringContainsString('bg-red-50', $stoppedCard);
+
+        $order->update(['qm_approved_at' => now(), 'requested_status' => null]);
+        $dashboard = Livewire::actingAs($operator)->test('production-dashboard');
+        [$row, $card] = $this->machineClasses($dashboard->html(), $machine->id);
+        $this->assertStringContainsString('[&>td]:bg-blue-50', $row);
+        $this->assertStringNotContainsString('[&>td]:!border-red-600', $row);
+        $this->assertStringContainsString('[&>td:first-child]:border-l-blue-500', $row);
+        $this->assertStringNotContainsString('[&>td:first-child]:border-l-red-500', $row);
+        $this->assertStringContainsString('bg-blue-50', $card);
+        $this->assertStringNotContainsString('!border-red-600', $card);
+        $this->assertStringContainsString('border-blue-300', $card);
+        $this->assertStringNotContainsString('border-red-300', $card);
+    }
+
     public function test_reports_from_machine_log_use_the_existing_issue_workflow(): void
     {
         Notification::fake();
@@ -226,6 +268,23 @@ class MachineRepairWorkflowTest extends TestCase
         ]);
 
         return [$machine, $order];
+    }
+
+    private function machineClasses(string $html, int $machineId): array
+    {
+        $previous = libxml_use_internal_errors(true);
+        $document = new \DOMDocument;
+        $document->loadHTML('<?xml encoding="UTF-8">'.$html);
+        libxml_clear_errors();
+        libxml_use_internal_errors($previous);
+
+        $xpath = new \DOMXPath($document);
+        $row = $xpath->query('//*[name()="tbody" and @*[name()="wire:key" and .="machine-'.$machineId.'"]]/tr')->item(0);
+        $card = $xpath->query('//*[name()="article" and @*[name()="wire:key" and .="machine-card-'.$machineId.'"]]')->item(0);
+        $this->assertNotNull($row);
+        $this->assertNotNull($card);
+
+        return [$row->getAttribute('class'), $card->getAttribute('class')];
     }
 
     private function report(User $user, Order $order, string $note, bool $stop = false): void
