@@ -27,6 +27,45 @@ class ExampleTest extends TestCase
         $response->assertStatus(200);
     }
 
+    public function test_production_menu_shows_machines_and_empty_submenus(): void
+    {
+        $user = User::factory()->create(['role' => Role::Operator]);
+        Machine::create(['name' => 'M-PRODUCTION-01', 'type' => 'Test', 'status' => 'stopped']);
+
+        $dashboard = Livewire::actingAs($user)->test('production-dashboard')
+            ->assertSee('Termelés')
+            ->assertSee('Gépek')
+            ->assertSee('Perifériák')
+            ->assertSee('Anyagok')
+            ->assertSee('Színek')
+            ->assertSee('M-PRODUCTION-01')
+            ->set('machineFilter', 'stopped');
+
+        foreach (['peripherals' => 'Perifériák', 'materials' => 'Anyagok', 'colors' => 'Színek'] as $section => $label) {
+            $dashboard->call('selectProductionSection', $section)
+                ->assertSet('productionSection', $section)
+                ->assertSeeHtml('<h1 class="text-2xl font-bold text-slate-900">'.$label.'</h1>')
+                ->assertDontSee('M-PRODUCTION-01')
+                ->assertDontSeeHtml('wire:model.live="machineFilter"');
+        }
+
+        $dashboard->call('selectTab', 'orders')
+            ->call('selectTab', 'machines')
+            ->assertSet('productionSection', 'colors')
+            ->call('selectProductionSection', 'machines')
+            ->assertSet('machineFilter', 'stopped')
+            ->assertSee('M-PRODUCTION-01')
+            ->assertSeeHtml('wire:model.live="machineFilter"')
+            ->call('selectLanguage', 'de')
+            ->assertSee('Produktion')
+            ->assertSee('Maschinen')
+            ->assertSee('Peripheriegeräte')
+            ->assertSee('Materialien')
+            ->assertSee('Farben')
+            ->call('selectProductionSection', 'invalid')
+            ->assertStatus(422);
+    }
+
     public function test_machine_status_filter_includes_mould_and_product_warnings(): void
     {
         $user = User::factory()->create(['role' => Role::Operator]);

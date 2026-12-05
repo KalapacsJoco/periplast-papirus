@@ -34,6 +34,8 @@ new class extends Component
 
     public string $activeTab = 'machines';
 
+    public string $productionSection = 'machines';
+
     public string $specialReason = '';
 
     /** @var array<int, \Livewire\Features\SupportFileUploads\TemporaryUploadedFile> */
@@ -776,6 +778,18 @@ new class extends Component
     public function selectTab(string $tab): void
     {
         $this->activeTab = $this->canViewTab($tab) ? $tab : 'machines';
+    }
+
+    public function selectProductionSection(string $section): void
+    {
+        abort_unless(in_array($section, ['machines', 'peripherals', 'materials', 'colors'], true), 422);
+
+        $this->productionSection = $section;
+    }
+
+    public function updatedProductionSection(string $section): void
+    {
+        abort_unless(in_array($section, ['machines', 'peripherals', 'materials', 'colors'], true), 422);
     }
 
     #[Computed]
@@ -2182,7 +2196,7 @@ new class extends Component
         </div>
         <nav wire:poll.15s class="border-t border-slate-100" aria-label="Main">
             <div x-bind:class="menuOpen ? 'flex' : 'hidden md:flex'" class="mx-auto max-w-7xl flex-col gap-1 px-2 py-2 md:flex-row md:overflow-x-auto md:py-0 sm:px-4">
-                @foreach (['machines' => 'machines', 'tasks' => 'tasks', 'orders' => 'orders', 'supply_requests' => 'supply_requests', 'notifications' => 'notifications', 'maintenance' => 'maintenance', 'calculators' => 'calculators', 'moulds' => 'moulds', 'products' => 'products', 'admin_tasks' => 'admin_tasks', 'help' => 'help'] as $tab => $label)
+                @foreach (['machines' => 'production', 'tasks' => 'tasks', 'orders' => 'orders', 'supply_requests' => 'supply_requests', 'notifications' => 'notifications', 'maintenance' => 'maintenance', 'calculators' => 'calculators', 'moulds' => 'moulds', 'products' => 'products', 'admin_tasks' => 'admin_tasks', 'help' => 'help'] as $tab => $label)
                     @if ($this->canViewTab($tab))
                     <button wire:click="selectTab('{{ $tab }}')" x-on:click="menuOpen = false" @class(['shrink-0 whitespace-nowrap rounded-md px-4 py-3 text-left text-sm font-semibold transition md:rounded-none md:border-b-2', 'bg-teal-50 text-teal-700 md:border-teal-600 md:bg-transparent' => $activeTab === $tab, 'text-slate-600 hover:text-teal-700 md:border-transparent' => $activeTab !== $tab])>
                         {{ $this->t($label) }}
@@ -2211,6 +2225,23 @@ new class extends Component
         @endif
 
         @if ($activeTab === 'machines')
+            <nav class="mb-4 flex flex-wrap gap-2" aria-label="{{ $this->t('production') }}">
+                @foreach (['machines', 'peripherals', 'materials', 'colors'] as $section)
+                    <button
+                        type="button"
+                        wire:click="selectProductionSection('{{ $section }}')"
+                        @class([
+                            'rounded-lg border px-4 py-2 text-sm font-semibold transition',
+                            'border-teal-700 bg-teal-700 text-white' => $productionSection === $section,
+                            'border-slate-200 bg-white text-slate-700 hover:border-teal-400 hover:bg-teal-50' => $productionSection !== $section,
+                        ])
+                        aria-pressed="{{ $productionSection === $section ? 'true' : 'false' }}"
+                    >{{ $this->t($section) }}</button>
+                @endforeach
+            </nav>
+        @endif
+
+        @if ($activeTab === 'machines' && $productionSection === 'machines')
             <section wire:poll.15s>
                 <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
                     <h1 class="text-2xl font-bold text-slate-900">{{ $this->t('machines') }}</h1>
@@ -2392,6 +2423,10 @@ new class extends Component
                     @endforelse
                 </div>
 
+            </section>
+        @elseif ($activeTab === 'machines')
+            <section>
+                <h1 class="text-2xl font-bold text-slate-900">{{ $this->t($productionSection) }}</h1>
             </section>
         @elseif ($activeTab === 'notifications')
             <section wire:poll.15s class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
