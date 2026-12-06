@@ -7,6 +7,7 @@ use App\Models\ExternalWorkRequest;
 use App\Models\Machine;
 use App\Models\User;
 use App\Notifications\ExternalWorkRequestNotification;
+use App\Notifications\ManagerRequestForwardedNotification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
 use Livewire\Livewire;
@@ -45,6 +46,18 @@ class ExternalWorkRequestWorkflowTest extends TestCase
             ->call('forwardExternalWorkRequest', $request->id)->assertHasNoErrors();
         $this->assertSame('manager_review', $request->fresh()->status);
         Notification::assertSentTo($manager, ExternalWorkRequestNotification::class, fn ($notification) => $notification->toArray($manager)['event'] === 'external_work_manager_review');
+        Notification::assertSentOnDemand(ManagerRequestForwardedNotification::class, function ($notification, array $channels, $notifiable) use ($operator): bool {
+            $message = $notification->toMail($notifiable);
+            $lines = implode("\n", $message->introLines);
+            $this->assertSame(['mail'], $channels);
+            $this->assertSame('varga_zselyke@yahoo.com', $notifiable->routeNotificationFor('mail'));
+            $this->assertStringContainsString('Kérte: '.$operator->name, $lines);
+            $this->assertStringContainsString('Press 1', $lines);
+            $this->assertStringContainsString('Electrical panel stopped working', $lines);
+            $this->assertStringContainsString('Local Electrician', $lines);
+
+            return true;
+        });
 
         Livewire::actingAs($manager)->test('production-dashboard')
             ->call('selectTab', 'supply_requests')->call('selectSupplySection', 'external')

@@ -6,10 +6,12 @@ use App\Enums\Role;
 use App\Models\Photo;
 use App\Models\SupplyRequest;
 use App\Models\User;
+use App\Notifications\ManagerRequestForwardedNotification;
 use App\Notifications\SupplyRequestNotification;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Throwable;
@@ -59,6 +61,9 @@ class SupplyRequestWorkflow
             $this->addPhotos($request, $actor, $photos, $paths);
             $this->record($request, $actor, 'created');
             $this->notify($request, $actor, $direct ? 'supply_manager_review' : 'supply_coordinator_review', $direct ? [Role::Manager] : [Role::Coordinator]);
+            if ($actor->role === Role::Coordinator) {
+                $this->emailManager($request, $actor);
+            }
         });
     }
 
@@ -89,7 +94,35 @@ class SupplyRequestWorkflow
             $event = $return ? 'supply_returned' : ($managerReview ? 'supply_approved' : 'supply_manager_review');
             $roles = $return ? [Role::Coordinator] : ($managerReview ? [Role::Purchaser] : [Role::Manager]);
             $this->notify($request, $actor, $event, $roles);
+
+            if (! $managerReview && ! $return && $actor->role === Role::Coordinator) {
+                $this->emailManager($request, $actor);
+            }
         });
+    }
+
+    private function emailManager(SupplyRequest $request, User $actor): void
+    {
+        $request->loadMissing(['requester', 'machine', 'mould']);
+        $equipment = match ($request->purpose_type) {
+            'machine' => 'Gép: '.($request->machine?->name ?? '-'),
+            'mould' => 'Szerszám: '.($request->mould?->name ?? '-').($request->mould?->number ? ' ('.$request->mould->number.')' : ''),
+            default => trans('dashboard.supply_purpose_plant', [], 'hu'),
+        };
+        $details = trans('dashboard.supply_item_number', [], 'hu').': '.($request->item_number ?? '-')
+            .' · '.trans('dashboard.supply_quantity', [], 'hu').': '.$request->quantity;
+
+        Notification::send(Notification::routes(['mail' => config('papirus.manager_email')]),
+            new ManagerRequestForwardedNotification(
+                trans('dashboard.manager_request_type_parts', [], 'hu'),
+                $request->id,
+                $request->requester?->name ?? '-',
+                $actor->name,
+                $equipment,
+                $request->description,
+                $details,
+            ),
+        );
     }
 
     public function advance(int $id, User $actor, string $status): void

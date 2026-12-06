@@ -6,8 +6,10 @@ use App\Enums\Role;
 use App\Models\ExternalWorkRequest;
 use App\Models\User;
 use App\Notifications\ExternalWorkRequestNotification;
+use App\Notifications\ManagerRequestForwardedNotification;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
 
 class ExternalWorkRequestWorkflow
 {
@@ -69,6 +71,25 @@ class ExternalWorkRequestWorkflow
             $request->update(['status' => 'manager_review', 'coordinated_by' => $actor->id]);
             $this->record($request, $actor, 'forwarded');
             $this->notify($request, $actor, 'external_work_manager_review', [Role::Manager]);
+
+            if ($actor->role === Role::Coordinator) {
+                $request->loadMissing(['requester', 'machine']);
+                $assetType = trans('dashboard.external_work_asset_'.$request->asset_type, [], 'hu');
+                $equipment = $assetType.': '.($request->machine?->name ?? $request->asset_name ?? '-');
+                $details = trans('dashboard.external_work_company', [], 'hu').': '.$request->company;
+
+                Notification::send(Notification::routes(['mail' => config('papirus.manager_email')]),
+                    new ManagerRequestForwardedNotification(
+                        trans('dashboard.manager_request_type_external', [], 'hu'),
+                        $request->id,
+                        $request->requester?->name ?? '-',
+                        $actor->name,
+                        $equipment,
+                        $request->description,
+                        $details,
+                    ),
+                );
+            }
         }, 5);
     }
 

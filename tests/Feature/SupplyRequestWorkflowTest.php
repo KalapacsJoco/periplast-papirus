@@ -7,6 +7,7 @@ use App\Models\Machine;
 use App\Models\Mould;
 use App\Models\SupplyRequest;
 use App\Models\User;
+use App\Notifications\ManagerRequestForwardedNotification;
 use App\Notifications\SupplyRequestNotification;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -51,6 +52,17 @@ class SupplyRequestWorkflowTest extends TestCase
             ->call('saveSupplyRequest')->assertHasNoErrors();
         $this->assertSame('manager_review', $request->fresh()->status);
         Notification::assertSentTo($manager, SupplyRequestNotification::class, fn ($notification) => $notification->toArray($manager)['event'] === 'supply_manager_review');
+        Notification::assertSentOnDemand(ManagerRequestForwardedNotification::class, function ($notification, array $channels, $notifiable) use ($operator): bool {
+            $message = $notification->toMail($notifiable);
+            $lines = implode("\n", $message->introLines);
+            $this->assertSame(['mail'], $channels);
+            $this->assertSame('varga_zselyke@yahoo.com', $notifiable->routeNotificationFor('mail'));
+            $this->assertStringContainsString('Kérte: '.$operator->name, $lines);
+            $this->assertStringContainsString('New valve', $lines);
+            $this->assertStringContainsString('üzem', mb_strtolower($lines));
+
+            return true;
+        });
 
         Livewire::actingAs($manager)->test('production-dashboard')
             ->call('editSupplyRequest', $request->id)->set('supplyDescription', 'Approved valve')
@@ -75,6 +87,7 @@ class SupplyRequestWorkflowTest extends TestCase
         $coordinator = User::factory()->create(['role' => Role::Coordinator]);
         $manager = User::factory()->create(['role' => Role::Manager]);
         $this->create($coordinator, 'Cable');
+        Notification::assertSentOnDemand(ManagerRequestForwardedNotification::class);
         $request = SupplyRequest::firstOrFail();
         $this->assertSame('manager_review', $request->status);
         Livewire::actingAs($manager)->test('production-dashboard')
