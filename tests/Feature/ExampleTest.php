@@ -169,8 +169,16 @@ class ExampleTest extends TestCase
             ->call('selectTab', 'help')
             ->assertSet('activeTab', 'help')
             ->assertSee('Egy megrendelő útja')
+            ->assertSee('Szükségbejelentések / Alkatrészek')
+            ->assertSee('Szükségbejelentések / Külsős cég')
+            ->assertSee('Karbantartások / Üzemi karbantartások')
+            ->assertSee('Gép- és szerszámnapló, javítások')
             ->call('selectLanguage', 'de')
-            ->assertSee('Der Weg eines Auftrags');
+            ->assertSee('Der Weg eines Auftrags')
+            ->assertSee('Bedarfsmeldungen / Ersatzteile')
+            ->assertSee('Bedarfsmeldungen / Externe Firma')
+            ->assertSee('Wartungen / Betriebswartungen')
+            ->assertSee('Maschinen- und Werkzeugprotokoll, Reparaturen');
     }
 
     public function test_production_time_calculator_loads_product_data_and_computes_duration(): void

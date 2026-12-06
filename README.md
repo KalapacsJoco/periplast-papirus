@@ -7,6 +7,10 @@
 <a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
 </p>
 
+## Súgó / ToDo
+
+A Súgó A programról lapja tartalmazza a használati útmutatót. A ToDo lapon minden bejelentkezett felhasználó, szerepkörtől függetlenül, közös fejlesztési feladatot hozhat létre és szerkeszthet. A feladat leírása és állapota (még nem kezdődött el, folyamatban, befejezve) az adatbázisban marad. A használathoz futtatni kell az új adatbázis-migrációt.
+
 ## Szerszámjavítás
 
 A Karbantartás oldalon a koordinátor figyelmeztetett vagy hibás szerszámra javítást rendelhet el, 1–5 közötti sürgősséggel (1 a legsürgősebb), a szerszámjavító vagy a termelési karbantartó csapatnak. A programozók és a kijelölt csapat alkalmazáson belüli értesítést kapnak. Az adminisztrátor az adminfelület Felhasználók menüjében hozhat létre felhasználókat és rendelheti hozzájuk az új szerepköröket.

@@ -13,6 +13,7 @@ use App\Models\Photo;
 use App\Models\Product;
 use App\Models\SpecialPermissionRequest;
 use App\Models\SupplyRequest;
+use App\Models\TodoItem;
 use App\Models\User;
 use App\Notifications\OrderWorkflowNotification;
 use App\Notifications\SpecialPermissionNotification;
@@ -43,6 +44,17 @@ new class extends Component
     public string $productionSection = 'machines';
 
     public string $colorBarrelFilter = 'all';
+
+    public string $helpSection = 'about';
+
+    public bool $showTodoForm = false;
+
+    #[Locked]
+    public ?int $todoItemId = null;
+
+    public string $todoDescription = '';
+
+    public string $todoStatus = 'not_started';
 
     public string $maintenanceSection = 'facility';
 
@@ -889,6 +901,66 @@ new class extends Component
     public function selectTab(string $tab): void
     {
         $this->activeTab = $this->canViewTab($tab) ? $tab : 'machines';
+    }
+
+    public function selectHelpSection(string $section): void
+    {
+        $this->ensureAuthenticated();
+        abort_unless(in_array($section, ['about', 'todo'], true), 422);
+        $this->helpSection = $section;
+    }
+
+    public function updatedHelpSection(string $section): void
+    {
+        $this->ensureAuthenticated();
+        abort_unless(in_array($section, ['about', 'todo'], true), 422);
+    }
+
+    #[Computed]
+    public function todoItems()
+    {
+        $this->ensureAuthenticated();
+
+        return TodoItem::query()->with('creator')->latest('id')->get();
+    }
+
+    public function openTodoForm(?int $id = null): void
+    {
+        $this->ensureAuthenticated();
+        $item = $id === null ? null : TodoItem::query()->findOrFail($id);
+        $this->todoItemId = $item?->id;
+        $this->todoDescription = $item?->description ?? '';
+        $this->todoStatus = $item?->status ?? 'not_started';
+        $this->resetValidation();
+        $this->showTodoForm = true;
+    }
+
+    public function saveTodoItem(): void
+    {
+        $this->ensureAuthenticated();
+        $this->todoDescription = trim($this->todoDescription);
+        $validated = $this->validate([
+            'todoDescription' => ['required', 'string', 'max:2000'],
+            'todoStatus' => ['required', Rule::in(['not_started', 'in_progress', 'completed'])],
+        ]);
+
+        if ($this->todoItemId === null) {
+            TodoItem::create([
+                'description' => $validated['todoDescription'],
+                'status' => $validated['todoStatus'],
+                'created_by' => Auth::id(),
+            ]);
+        } else {
+            TodoItem::query()->findOrFail($this->todoItemId)->update([
+                'description' => $validated['todoDescription'],
+                'status' => $validated['todoStatus'],
+            ]);
+        }
+
+        $this->showTodoForm = false;
+        $this->todoItemId = null;
+        unset($this->todoItems);
+        $this->flashMessage = $this->t('todo_saved');
     }
 
     public function selectSupplySection(string $section): void
@@ -2971,17 +3043,30 @@ new class extends Component
         @elseif ($activeTab === 'help')
             <section class="space-y-4">
                 <h1 class="text-2xl font-bold text-slate-900">{{ $this->t('help') }}</h1>
-                <p class="text-sm text-slate-600">{{ $this->t('help_intro') }}</p>
-                @foreach (trans('dashboard.help_sections', [], $locale) as $section)
-                    <article class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-                        <h2 class="text-lg font-bold text-slate-900">{{ $section['title'] }}</h2>
-                        <ul class="mt-3 list-disc space-y-2 pl-5 text-sm leading-relaxed text-slate-700">
-                            @foreach ($section['items'] as $item)
-                                <li>{{ $item }}</li>
-                            @endforeach
-                        </ul>
-                    </article>
-                @endforeach
+                <nav class="flex flex-wrap gap-2" aria-label="{{ $this->t('help') }}">
+                    @foreach (['about', 'todo'] as $section)
+                        <button type="button" wire:click="selectHelpSection('{{ $section }}')" @class([
+                            'rounded-lg border px-4 py-2 text-sm font-semibold transition',
+                            'border-teal-700 bg-teal-700 text-white' => $helpSection === $section,
+                            'border-slate-200 bg-white text-slate-700 hover:border-teal-400 hover:bg-teal-50' => $helpSection !== $section,
+                        ]) aria-pressed="{{ $helpSection === $section ? 'true' : 'false' }}">{{ $this->t('help_section_'.$section) }}</button>
+                    @endforeach
+                </nav>
+                @if ($helpSection === 'about')
+                    <p class="text-sm text-slate-600">{{ $this->t('help_intro') }}</p>
+                    @foreach (trans('dashboard.help_sections', [], $locale) as $section)
+                        <article class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+                            <h2 class="text-lg font-bold text-slate-900">{{ $section['title'] }}</h2>
+                            <ul class="mt-3 list-disc space-y-2 pl-5 text-sm leading-relaxed text-slate-700">
+                                @foreach ($section['items'] as $item)
+                                    <li>{{ $item }}</li>
+                                @endforeach
+                            </ul>
+                        </article>
+                    @endforeach
+                @else
+                    @include('partials.help-todo')
+                @endif
             </section>
         @elseif ($activeTab === 'calculators')
             <section class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
