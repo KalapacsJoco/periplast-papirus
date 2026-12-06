@@ -9,6 +9,7 @@ use App\Models\SupplyRequest;
 use App\Models\User;
 use App\Notifications\ManagerRequestForwardedNotification;
 use App\Notifications\SupplyRequestNotification;
+use App\Support\ManagerRequestMailer;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -20,6 +21,46 @@ use Tests\TestCase;
 class SupplyRequestWorkflowTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config(['mail.default' => 'smtp', 'papirus.manager_email' => 'varga_zselyke@yahoo.com']);
+    }
+
+    public function test_supply_requests_are_saved_and_warn_when_manager_email_fails(): void
+    {
+        Notification::fake();
+        $coordinator = User::factory()->create(['role' => Role::Coordinator]);
+        $manager = User::factory()->create(['role' => Role::Manager]);
+        $operator = User::factory()->create(['role' => Role::Operator]);
+        $transactionLevel = \Illuminate\Support\Facades\DB::transactionLevel();
+        $this->mock(ManagerRequestMailer::class)
+            ->shouldReceive('send')->twice()
+            ->andReturnUsing(function () use ($transactionLevel): bool {
+                $this->assertSame($transactionLevel, \Illuminate\Support\Facades\DB::transactionLevel());
+
+                return false;
+            });
+
+        Livewire::actingAs($coordinator)->test('production-dashboard')
+            ->call('selectTab', 'supply_requests')->call('openSupplyRequestForm')
+            ->set('supplyDescription', 'Coordinator part')->set('supplyPurpose', 'plant')->set('supplyQuantity', 1)
+            ->call('saveSupplyRequest')->assertHasNoErrors()
+            ->assertSee('az e-mail küldése nem sikerült');
+        $created = SupplyRequest::where('description', 'Coordinator part')->firstOrFail();
+        $this->assertSame('manager_review', $created->status);
+
+        $this->create($operator, 'Operator part');
+        $forwarded = SupplyRequest::where('description', 'Operator part')->firstOrFail();
+        Livewire::actingAs($coordinator)->test('production-dashboard')
+            ->call('selectTab', 'supply_requests')->call('editSupplyRequest', $forwarded->id)
+            ->call('saveSupplyRequest')->assertHasNoErrors()
+            ->assertSee('az e-mail küldése nem sikerült');
+        $this->assertSame('manager_review', $forwarded->fresh()->status);
+        $this->assertSame(['created', 'forwarded'], $forwarded->events()->orderBy('id')->pluck('action')->all());
+        Notification::assertSentTo($manager, SupplyRequestNotification::class, 2);
+    }
 
     public function test_report_is_reviewed_edited_approved_and_purchased(): void
     {

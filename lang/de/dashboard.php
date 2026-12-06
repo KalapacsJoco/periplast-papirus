@@ -29,6 +29,7 @@ return [
     'supply_mark_ordered' => 'Als bestellt markieren',
     'supply_mark_received' => 'Als beschafft markieren',
     'supply_saved' => 'Die Bedarfsmeldung wurde aktualisiert.',
+    'manager_email_failed' => 'Die Anfrage wurde in der Anwendung an den Manager weitergeleitet, aber die E-Mail konnte nicht gesendet werden. Bitte den Manager gesondert informieren; das System versucht den Versand nicht automatisch erneut.',
     'supply_empty' => 'Keine Bedarfsmeldungen vorhanden.',
     'supply_history' => 'Verlauf',
     'supply_status_coordinator_review' => 'Koordinationsprüfung ausstehend',

@@ -246,6 +246,8 @@ new class extends Component
 
     public string $flashMessage = '';
 
+    public string $mailWarning = '';
+
     public string $locale = 'hu';
 
     public array $repairDescriptions = [];
@@ -1263,9 +1265,10 @@ new class extends Component
     public function forwardExternalWorkRequest(int $id): void
     {
         $this->ensureAuthenticated();
-        app(ExternalWorkRequestWorkflow::class)->forward($id, Auth::user());
+        $mailSent = app(ExternalWorkRequestWorkflow::class)->forward($id, Auth::user());
         unset($this->externalWorkRequests);
         $this->flashMessage = $this->t('external_work_saved');
+        $this->mailWarning = $mailSent === false ? $this->t('manager_email_failed') : '';
     }
 
     public function startExternalWorkRequest(int $id): void
@@ -1426,14 +1429,15 @@ new class extends Component
         $workflow = app(SupplyRequestWorkflow::class);
         if ($this->supplyRequestId === null) {
             abort_if($return, 422);
-            $workflow->create(Auth::user(), $data, $this->supplyPhotos);
+            $mailSent = $workflow->create(Auth::user(), $data, $this->supplyPhotos);
         } else {
-            $workflow->review($this->supplyRequestId, Auth::user(), $data, $this->supplyPhotos, $return, $validated['supplyReturnReason'] ?? null);
+            $mailSent = $workflow->review($this->supplyRequestId, Auth::user(), $data, $this->supplyPhotos, $return, $validated['supplyReturnReason'] ?? null);
         }
         $this->showSupplyModal = false;
         $this->supplyPhotos = [];
         unset($this->supplyRequests);
         $this->flashMessage = $this->t('supply_saved');
+        $this->mailWarning = $mailSent === false ? $this->t('manager_email_failed') : '';
     }
 
     public function advanceSupplyRequest(int $id, string $status): void
@@ -2733,6 +2737,12 @@ new class extends Component
             <div class="mb-5 flex items-center justify-between rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800" role="status">
                 {{ $flashMessage }}
                 <button wire:click="$set('flashMessage', '')" class="font-bold" aria-label="{{ $this->t('cancel') }}">&times;</button>
+            </div>
+        @endif
+        @if ($mailWarning)
+            <div class="mb-5 flex items-center justify-between rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900" role="alert">
+                {{ $mailWarning }}
+                <button wire:click="$set('mailWarning', '')" class="font-bold" aria-label="{{ $this->t('close') }}">&times;</button>
             </div>
         @endif
 

@@ -8,6 +8,7 @@ use App\Models\Machine;
 use App\Models\User;
 use App\Notifications\ExternalWorkRequestNotification;
 use App\Notifications\ManagerRequestForwardedNotification;
+use App\Support\ManagerRequestMailer;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
 use Livewire\Livewire;
@@ -16,6 +17,40 @@ use Tests\TestCase;
 class ExternalWorkRequestWorkflowTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config(['mail.default' => 'smtp', 'papirus.manager_email' => 'varga_zselyke@yahoo.com']);
+    }
+
+    public function test_forwarding_succeeds_and_warns_when_manager_email_fails(): void
+    {
+        Notification::fake();
+        $operator = User::factory()->create(['role' => Role::Operator]);
+        $coordinator = User::factory()->create(['role' => Role::Coordinator]);
+        $manager = User::factory()->create(['role' => Role::Manager]);
+        $request = ExternalWorkRequest::create([
+            'description' => 'Electrical fault', 'asset_type' => 'equipment', 'asset_name' => 'Panel',
+            'company' => 'Teleglob', 'status' => 'coordinator_review', 'requested_by' => $operator->id,
+        ]);
+        $transactionLevel = \Illuminate\Support\Facades\DB::transactionLevel();
+        $this->mock(ManagerRequestMailer::class)->shouldReceive('send')->once()
+            ->andReturnUsing(function () use ($request, $transactionLevel): bool {
+                $this->assertSame($transactionLevel, \Illuminate\Support\Facades\DB::transactionLevel());
+                $this->assertSame('manager_review', $request->fresh()->status);
+
+                return false;
+            });
+
+        Livewire::actingAs($coordinator)->test('production-dashboard')
+            ->call('selectTab', 'supply_requests')->call('selectSupplySection', 'external')
+            ->call('forwardExternalWorkRequest', $request->id)->assertHasNoErrors()
+            ->assertSee('az e-mail küldése nem sikerült');
+        $this->assertSame('manager_review', $request->fresh()->status);
+        $this->assertSame(['forwarded'], $request->events()->pluck('action')->all());
+        Notification::assertSentTo($manager, ExternalWorkRequestNotification::class);
+    }
 
     public function test_external_work_request_is_reviewed_started_and_resolved(): void
     {

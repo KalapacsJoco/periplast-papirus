@@ -35,7 +35,9 @@ A bejelentésben kötelező megadni, hogy géphez, szerszámhoz vagy általában
 
 A Szükségbejelentések menü Alkatrészek és Külsős cég almenüt tartalmaz. A külsős céges munkát az operátor a meghibásodott gép, periféria vagy egyéb üzemi berendezés megadásával jelenti; koordinátor értesítést kap, ellenőrzi és továbbítja a managernek. A manager a megbeszélt feladatot folyamatban lévőre állítja, majd a koordinátor rögzíti a megoldást, a szerelő érkezésének dátumát és a külsős szakember ráfordított idejét. A lezárt munkák dátumtartomány és cég szerint szűrhetők, a kimutatás a hibát, megoldást és ráfordított időt is összesíti. A választható cégek a Teleglob és az Eurato, más cég neve kézzel is megadható. A használat előtt az új adatbázis-migrációkat is futtatni kell.
 
-Ha a koordinátor az Alkatrészek vagy a Külsős cég almenüből továbbít egy kérést, a manager a `PAPIRUS_MANAGER_EMAIL` címre e-mailt kap a kérő, a gép/berendezés és az indok adataival. A cím alapértelmezése a konfigurációban van; a tényleges küldéshez működő Laravel levelezési konfiguráció szükséges.
+Ha a koordinátor az Alkatrészek vagy a Külsős cég almenüből továbbít egy kérést, a manager a `PAPIRUS_MANAGER_EMAIL` címre e-mailt kap a kérő, a gép/berendezés és az indok adataival. A tényleges küldéshez működő Laravel levelezési konfiguráció szükséges.
+
+A manager címét a szerver `.env` fájljában is meg kell adni. Ha az e-mail nem küldhető el, a kérés és az alkalmazáson belüli értesítés megmarad, a felület figyelmeztet, a hiba pedig a naplóba kerül. A küldés nem próbálkozik újra automatikusan; a managert ilyenkor külön értesíteni kell. Gmail SMTP-kapcsolat időtúllépésekor ellenőrizni kell a szerver kimenő kapcsolatát az `smtp.gmail.com` 587-es portjára.
 
 A manager az üzemi felületen adminisztrátori jogosultságokkal rendelkezik, de az adminfelülethez nem fér hozzá és különleges engedélyről nem dönthet. Az új szerepköröket az adminisztrátor a felhasználókezelésben is kiválaszthatja. A használathoz futtatni kell az új adatbázis-migrációt.
 

@@ -9,7 +9,6 @@ use App\Notifications\ExternalWorkRequestNotification;
 use App\Notifications\ManagerRequestForwardedNotification;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Notification;
 
 class ExternalWorkRequestWorkflow
 {
@@ -63,34 +62,36 @@ class ExternalWorkRequestWorkflow
         }, 5);
     }
 
-    public function forward(int $id, User $actor): void
+    public function forward(int $id, User $actor): ?bool
     {
-        DB::transaction(function () use ($id, $actor): void {
+        $request = DB::transaction(function () use ($id, $actor): ExternalWorkRequest {
             $request = ExternalWorkRequest::query()->lockForUpdate()->findOrFail($id);
             abort_unless($this->canForward($actor, $request), 403);
             $request->update(['status' => 'manager_review', 'coordinated_by' => $actor->id]);
             $this->record($request, $actor, 'forwarded');
             $this->notify($request, $actor, 'external_work_manager_review', [Role::Manager]);
 
-            if ($actor->role === Role::Coordinator) {
-                $request->loadMissing(['requester', 'machine']);
-                $assetType = trans('dashboard.external_work_asset_'.$request->asset_type, [], 'hu');
-                $equipment = $assetType.': '.($request->machine?->name ?? $request->asset_name ?? '-');
-                $details = trans('dashboard.external_work_company', [], 'hu').': '.$request->company;
-
-                Notification::send(Notification::routes(['mail' => config('papirus.manager_email')]),
-                    new ManagerRequestForwardedNotification(
-                        trans('dashboard.manager_request_type_external', [], 'hu'),
-                        $request->id,
-                        $request->requester?->name ?? '-',
-                        $actor->name,
-                        $equipment,
-                        $request->description,
-                        $details,
-                    ),
-                );
-            }
+            return $request;
         }, 5);
+
+        if ($actor->role !== Role::Coordinator) {
+            return null;
+        }
+
+        $request->loadMissing(['requester', 'machine']);
+        $assetType = trans('dashboard.external_work_asset_'.$request->asset_type, [], 'hu');
+        $equipment = $assetType.': '.($request->machine?->name ?? $request->asset_name ?? '-');
+        $details = trans('dashboard.external_work_company', [], 'hu').': '.$request->company;
+
+        return app(ManagerRequestMailer::class)->send(new ManagerRequestForwardedNotification(
+            trans('dashboard.manager_request_type_external', [], 'hu'),
+            $request->id,
+            $request->requester?->name ?? '-',
+            $actor->name,
+            $equipment,
+            $request->description,
+            $details,
+        ));
     }
 
     public function start(int $id, User $actor): void

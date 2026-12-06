@@ -11,7 +11,6 @@ use App\Notifications\SupplyRequestNotification;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Throwable;
@@ -45,13 +44,14 @@ class SupplyRequestWorkflow
     }
 
     /** @param array<int, UploadedFile> $photos */
-    public function create(User $actor, array $data, array $photos): void
+    public function create(User $actor, array $data, array $photos): ?bool
     {
         abort_unless($this->canCreate($actor), 403);
         if (! in_array($actor->role, [Role::Coordinator, Role::Admin, Role::Manager], true)) {
             unset($data['supplier_source']);
         }
-        $this->transactionWithPhotos(function (array &$paths) use ($actor, $data, $photos): void {
+        $mailRequest = null;
+        $this->transactionWithPhotos(function (array &$paths) use ($actor, $data, $photos, &$mailRequest): void {
             $direct = in_array($actor->role, [Role::Coordinator, Role::Manager, Role::Admin], true);
             $request = SupplyRequest::create($data + [
                 'requested_by' => $actor->id,
@@ -62,15 +62,18 @@ class SupplyRequestWorkflow
             $this->record($request, $actor, 'created');
             $this->notify($request, $actor, $direct ? 'supply_manager_review' : 'supply_coordinator_review', $direct ? [Role::Manager] : [Role::Coordinator]);
             if ($actor->role === Role::Coordinator) {
-                $this->emailManager($request, $actor);
+                $mailRequest = $request;
             }
         });
+
+        return $mailRequest ? $this->emailManager($mailRequest, $actor) : null;
     }
 
     /** @param array<int, UploadedFile> $photos */
-    public function review(int $id, User $actor, array $data, array $photos, bool $return = false, ?string $reason = null): void
+    public function review(int $id, User $actor, array $data, array $photos, bool $return = false, ?string $reason = null): ?bool
     {
-        $this->transactionWithPhotos(function (array &$paths) use ($id, $actor, $data, $photos, $return, $reason): void {
+        $mailRequest = null;
+        $this->transactionWithPhotos(function (array &$paths) use ($id, $actor, $data, $photos, $return, $reason, &$mailRequest): void {
             $request = SupplyRequest::query()->lockForUpdate()->findOrFail($id);
             abort_unless($this->canReview($actor, $request), 403);
             abort_unless(! $return || $request->status === 'manager_review', 422);
@@ -96,12 +99,14 @@ class SupplyRequestWorkflow
             $this->notify($request, $actor, $event, $roles);
 
             if (! $managerReview && ! $return && $actor->role === Role::Coordinator) {
-                $this->emailManager($request, $actor);
+                $mailRequest = $request;
             }
         });
+
+        return $mailRequest ? $this->emailManager($mailRequest, $actor) : null;
     }
 
-    private function emailManager(SupplyRequest $request, User $actor): void
+    private function emailManager(SupplyRequest $request, User $actor): bool
     {
         $request->loadMissing(['requester', 'machine', 'mould']);
         $equipment = match ($request->purpose_type) {
@@ -112,17 +117,15 @@ class SupplyRequestWorkflow
         $details = trans('dashboard.supply_item_number', [], 'hu').': '.($request->item_number ?? '-')
             .' · '.trans('dashboard.supply_quantity', [], 'hu').': '.$request->quantity;
 
-        Notification::send(Notification::routes(['mail' => config('papirus.manager_email')]),
-            new ManagerRequestForwardedNotification(
-                trans('dashboard.manager_request_type_parts', [], 'hu'),
-                $request->id,
-                $request->requester?->name ?? '-',
-                $actor->name,
-                $equipment,
-                $request->description,
-                $details,
-            ),
-        );
+        return app(ManagerRequestMailer::class)->send(new ManagerRequestForwardedNotification(
+            trans('dashboard.manager_request_type_parts', [], 'hu'),
+            $request->id,
+            $request->requester?->name ?? '-',
+            $actor->name,
+            $equipment,
+            $request->description,
+            $details,
+        ));
     }
 
     public function advance(int $id, User $actor, string $status): void

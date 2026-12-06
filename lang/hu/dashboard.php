@@ -29,6 +29,7 @@ return [
     'supply_mark_ordered' => 'Megrendelve',
     'supply_mark_received' => 'Beszerezve',
     'supply_saved' => 'A szükségbejelentés frissült.',
+    'manager_email_failed' => 'A kérés továbbítva lett a managernek az alkalmazásban, de az e-mail küldése nem sikerült. Értesítsd külön a managert; a rendszer nem próbálja újra automatikusan.',
     'supply_empty' => 'Nincs megjeleníthető szükségbejelentés.',
     'supply_history' => 'Előzmények',
     'supply_status_coordinator_review' => 'Koordinátori ellenőrzésre vár',
