@@ -29,6 +29,8 @@ Az operátor és a karbantartó szükségbejelentést küldhet leírással, opci
 
 A bejelentésben kötelező megadni, hogy géphez, szerszámhoz vagy általában az üzem részére szükséges a tétel; az első két esetben a megfelelő gépet vagy szerszámot is ki kell választani. A koordinátor megadhatja a beszerzés helyét, amelyet az adminisztrátor, a manager vagy jóváhagyás után a beszerző módosíthat. A kártyák színe a folyamat állapotát jelzi. A korábbi bejelentéseknél a cél a következő szerkesztésig nincs megadva.
 
+A Szükségbejelentések menü Alkatrészek és Külsős cég almenüt tartalmaz. A külsős céges munkát az operátor a meghibásodott gép, periféria vagy egyéb üzemi berendezés megadásával jelenti; koordinátor értesítést kap, ellenőrzi és továbbítja a managernek. A manager a megbeszélt feladatot folyamatban lévőre állítja, majd a koordinátor rögzíti a megoldást, a szerelő érkezésének dátumát és a külsős szakember ráfordított idejét. A lezárt munkák dátumtartomány és cég szerint szűrhetők, a kimutatás a hibát, megoldást és ráfordított időt is összesíti. A választható cégek a Teleglob és az Eurato, más cég neve kézzel is megadható. A használat előtt az új adatbázis-migrációkat is futtatni kell.
+
 A manager az üzemi felületen adminisztrátori jogosultságokkal rendelkezik, de az adminfelülethez nem fér hozzá és különleges engedélyről nem dönthet. Az új szerepköröket az adminisztrátor a felhasználókezelésben is kiválaszthatja. A használathoz futtatni kell az új adatbázis-migrációt.
 
 ## Üzemi karbantartások

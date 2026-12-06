@@ -5,6 +5,7 @@ use App\Enums\Role;
 use App\Models\Color;
 use App\Models\FacilityMaintenanceOccurrence;
 use App\Models\FacilityMaintenancePlan;
+use App\Models\ExternalWorkRequest;
 use App\Models\Machine;
 use App\Models\Mould;
 use App\Models\Order;
@@ -18,6 +19,7 @@ use App\Notifications\SpecialPermissionNotification;
 use App\Support\MouldRepairWorkflow;
 use App\Support\MachineRepairWorkflow;
 use App\Support\FacilityMaintenanceWorkflow;
+use App\Support\ExternalWorkRequestWorkflow;
 use App\Support\ColorUsageSynchronizer;
 use App\Support\SupplyRequestWorkflow;
 use Illuminate\Support\Carbon;
@@ -71,6 +73,37 @@ new class extends Component
     public array $specialPhotos = [];
 
     public bool $showSupplyModal = false;
+
+    public string $supplySection = 'parts';
+
+    public bool $showExternalWorkForm = false;
+
+    public string $externalWorkDescription = '';
+
+    public string $externalWorkAssetType = '';
+
+    public $externalWorkMachineId = null;
+
+    public string $externalWorkAssetName = '';
+
+    public string $externalWorkCompanyChoice = 'Teleglob';
+
+    public string $externalWorkCompany = '';
+
+    #[Locked]
+    public ?int $externalWorkRequestId = null;
+
+    public string $externalWorkResolution = '';
+
+    public $externalWorkDuration = null;
+
+    public string $externalWorkVisitDate = '';
+
+    public string $externalWorkReportFrom = '';
+
+    public string $externalWorkReportTo = '';
+
+    public string $externalWorkReportCompany = '';
 
     #[Locked]
     public ?int $supplyRequestId = null;
@@ -858,6 +891,17 @@ new class extends Component
         $this->activeTab = $this->canViewTab($tab) ? $tab : 'machines';
     }
 
+    public function selectSupplySection(string $section): void
+    {
+        abort_unless(in_array($section, ['parts', 'external'], true), 422);
+        $this->supplySection = $section;
+    }
+
+    public function updatedSupplySection(string $section): void
+    {
+        abort_unless(in_array($section, ['parts', 'external'], true), 422);
+    }
+
     public function selectMaintenanceSection(string $section): void
     {
         abort_unless(in_array($section, ['facility', 'machine', 'mould'], true), 422);
@@ -1022,6 +1066,180 @@ new class extends Component
     public function updatedProductionSection(string $section): void
     {
         abort_unless(in_array($section, ['machines', 'peripherals', 'materials', 'colors'], true), 422);
+    }
+
+    #[Computed]
+    public function externalWorkRequests()
+    {
+        $this->ensureAuthenticated();
+        abort_unless($this->canViewTab('supply_requests'), 403);
+
+        return app(ExternalWorkRequestWorkflow::class)->visibleTo(Auth::user())
+            ->with(['requester', 'machine', 'events.user'])
+            ->latest('id')->get();
+    }
+
+    public function canCreateExternalWorkRequest(): bool
+    {
+        return Auth::check() && app(ExternalWorkRequestWorkflow::class)->canCreate(Auth::user());
+    }
+
+    public function canForwardExternalWorkRequest(ExternalWorkRequest $request): bool
+    {
+        return Auth::check() && app(ExternalWorkRequestWorkflow::class)->canForward(Auth::user(), $request);
+    }
+
+    public function canStartExternalWorkRequest(ExternalWorkRequest $request): bool
+    {
+        return Auth::check() && app(ExternalWorkRequestWorkflow::class)->canStart(Auth::user(), $request);
+    }
+
+    public function canResolveExternalWorkRequest(ExternalWorkRequest $request): bool
+    {
+        return Auth::check() && app(ExternalWorkRequestWorkflow::class)->canResolve(Auth::user(), $request);
+    }
+
+    #[Computed]
+    public function externalWorkReportRequests()
+    {
+        $this->ensureAuthenticated();
+        abort_unless($this->canViewTab('supply_requests'), 403);
+
+        return app(ExternalWorkRequestWorkflow::class)->visibleTo(Auth::user())
+            ->where('status', 'completed')
+            ->whereNotNull('visit_date')
+            ->when(filled($this->externalWorkReportFrom), fn ($query) => $query->whereDate('visit_date', '>=', $this->externalWorkReportFrom))
+            ->when(filled($this->externalWorkReportTo), fn ($query) => $query->whereDate('visit_date', '<=', $this->externalWorkReportTo))
+            ->when(filled($this->externalWorkReportCompany), fn ($query) => $query->where('company', $this->externalWorkReportCompany))
+            ->with('machine')
+            ->orderByDesc('visit_date')
+            ->orderByDesc('id')
+            ->get();
+    }
+
+    #[Computed]
+    public function externalWorkReportCompanies()
+    {
+        $this->ensureAuthenticated();
+        abort_unless($this->canViewTab('supply_requests'), 403);
+
+        return app(ExternalWorkRequestWorkflow::class)->visibleTo(Auth::user())
+            ->where('status', 'completed')
+            ->whereNotNull('visit_date')
+            ->distinct()
+            ->orderBy('company')
+            ->pluck('company');
+    }
+
+    public function openExternalWorkForm(): void
+    {
+        $this->ensureAuthenticated();
+        abort_unless($this->canCreateExternalWorkRequest(), 403);
+        $this->reset([
+            'externalWorkDescription', 'externalWorkAssetType', 'externalWorkMachineId',
+            'externalWorkAssetName', 'externalWorkResolution', 'externalWorkDuration',
+        ]);
+        $this->externalWorkCompanyChoice = 'Teleglob';
+        $this->externalWorkCompany = '';
+        $this->externalWorkVisitDate = '';
+        $this->externalWorkRequestId = null;
+        $this->resetValidation();
+        $this->showExternalWorkForm = true;
+    }
+
+    public function updatedExternalWorkAssetType(): void
+    {
+        $this->externalWorkMachineId = null;
+        $this->externalWorkAssetName = '';
+    }
+
+    public function saveExternalWorkRequest(): void
+    {
+        $this->ensureAuthenticated();
+        $validated = $this->validate([
+            'externalWorkDescription' => ['required', 'string', 'max:2000'],
+            'externalWorkAssetType' => ['required', Rule::in(['machine', 'peripheral', 'equipment'])],
+            'externalWorkMachineId' => $this->externalWorkAssetType === 'machine'
+                ? ['required', 'integer', Rule::exists('machines', 'id')]
+                : ['nullable'],
+            'externalWorkAssetName' => $this->externalWorkAssetType === 'machine'
+                ? ['nullable']
+                : ['required', 'string', 'max:255'],
+            'externalWorkCompanyChoice' => ['required', Rule::in(['Teleglob', 'Eurato', 'other'])],
+            'externalWorkCompany' => $this->externalWorkCompanyChoice === 'other'
+                ? ['required', 'string', 'max:255']
+                : ['nullable', 'string', 'max:255'],
+        ]);
+        $machine = $validated['externalWorkAssetType'] === 'machine'
+            ? Machine::query()->findOrFail((int) $validated['externalWorkMachineId'])
+            : null;
+
+        app(ExternalWorkRequestWorkflow::class)->create(Auth::user(), [
+            'description' => $validated['externalWorkDescription'],
+            'asset_type' => $validated['externalWorkAssetType'],
+            'asset_name' => $machine?->name ?? trim($validated['externalWorkAssetName'] ?? ''),
+            'machine_id' => $machine?->id,
+            'company' => $validated['externalWorkCompanyChoice'] === 'other'
+                ? trim($validated['externalWorkCompany'])
+                : $validated['externalWorkCompanyChoice'],
+        ]);
+        $this->showExternalWorkForm = false;
+        unset($this->externalWorkRequests);
+        $this->flashMessage = $this->t('external_work_saved');
+    }
+
+    public function forwardExternalWorkRequest(int $id): void
+    {
+        $this->ensureAuthenticated();
+        app(ExternalWorkRequestWorkflow::class)->forward($id, Auth::user());
+        unset($this->externalWorkRequests);
+        $this->flashMessage = $this->t('external_work_saved');
+    }
+
+    public function startExternalWorkRequest(int $id): void
+    {
+        $this->ensureAuthenticated();
+        app(ExternalWorkRequestWorkflow::class)->start($id, Auth::user());
+        unset($this->externalWorkRequests);
+        $this->flashMessage = $this->t('external_work_saved');
+    }
+
+    public function resolveExternalWorkRequest(int $id): void
+    {
+        $this->ensureAuthenticated();
+        abort_unless($this->externalWorkRequestId === $id, 403);
+        $validated = $this->validate([
+            'externalWorkResolution' => ['required', 'string', 'max:2000'],
+            'externalWorkDuration' => ['required', 'integer', 'between:1,1000000'],
+            'externalWorkVisitDate' => ['required', 'date_format:Y-m-d'],
+        ]);
+        app(ExternalWorkRequestWorkflow::class)->resolve(
+            $id,
+            Auth::user(),
+            $validated['externalWorkResolution'],
+            (int) $validated['externalWorkDuration'],
+            $validated['externalWorkVisitDate'],
+        );
+        $this->externalWorkRequestId = null;
+        $this->externalWorkResolution = '';
+        $this->externalWorkDuration = null;
+        $this->externalWorkVisitDate = '';
+        $this->showExternalWorkForm = false;
+        unset($this->externalWorkRequests);
+        $this->flashMessage = $this->t('external_work_saved');
+    }
+
+    public function openExternalWorkResolution(int $id): void
+    {
+        $this->ensureAuthenticated();
+        $request = app(ExternalWorkRequestWorkflow::class)->visibleTo(Auth::user())->findOrFail($id);
+        abort_unless(app(ExternalWorkRequestWorkflow::class)->canResolve(Auth::user(), $request), 403);
+        $this->externalWorkRequestId = $request->id;
+        $this->externalWorkResolution = '';
+        $this->externalWorkDuration = null;
+        $this->externalWorkVisitDate = now()->toDateString();
+        $this->resetValidation();
+        $this->showExternalWorkForm = true;
     }
 
     #[Computed]
@@ -1998,7 +2216,7 @@ new class extends Component
             'product' => $data['product'] ?? '',
             'mould' => $data['mould'] ?? '',
             'machine' => $data['machine'] ?? '',
-            'id' => $data['supply_request_id'] ?? '',
+            'id' => $data['supply_request_id'] ?? $data['external_work_request_id'] ?? '',
             'title' => $data['maintenance_title'] ?? '',
             'date' => $data['due_date'] ?? '',
         ];
@@ -2028,6 +2246,10 @@ new class extends Component
             'supply_approved' => $this->t('notification_supply_approved', $replace),
             'supply_ordered' => $this->t('notification_supply_ordered', $replace),
             'supply_received' => $this->t('notification_supply_received', $replace),
+            'external_work_coordinator_review' => $this->t('notification_external_work_coordinator_review', $replace),
+            'external_work_manager_review' => $this->t('notification_external_work_manager_review', $replace),
+            'external_work_in_progress' => $this->t('notification_external_work_in_progress', $replace),
+            'external_work_completed' => $this->t('notification_external_work_completed', $replace),
             default => $this->t('notification_unknown'),
         };
     }
@@ -2711,7 +2933,23 @@ new class extends Component
                 @endforelse
             </section>
         @elseif ($activeTab === 'supply_requests' && $this->canViewTab('supply_requests'))
-            @include('partials.supply-requests')
+            <section class="space-y-5">
+                <h1 class="text-2xl font-bold text-slate-900">{{ $this->t('supply_requests') }}</h1>
+                <nav class="flex flex-wrap gap-2" aria-label="{{ $this->t('supply_requests') }}">
+                    @foreach (['parts', 'external'] as $section)
+                        <button type="button" wire:click="selectSupplySection('{{ $section }}')" @class([
+                            'rounded-lg border px-4 py-2 text-sm font-semibold transition',
+                            'border-teal-700 bg-teal-700 text-white' => $supplySection === $section,
+                            'border-slate-200 bg-white text-slate-700 hover:border-teal-400 hover:bg-teal-50' => $supplySection !== $section,
+                        ]) aria-pressed="{{ $supplySection === $section ? 'true' : 'false' }}">{{ $this->t('supply_section_'.$section) }}</button>
+                    @endforeach
+                </nav>
+                @if ($supplySection === 'parts')
+                    @include('partials.supply-requests')
+                @else
+                    @include('partials.external-work-requests')
+                @endif
+            </section>
         @elseif ($activeTab === 'maintenance')
             <section>
                 <h1 class="mb-5 text-2xl font-bold text-slate-900">{{ $this->t('maintenance') }}</h1>
@@ -2888,6 +3126,9 @@ new class extends Component
     @include('partials.footer')
     @if ($showSupplyModal)
         @include('partials.supply-request-form')
+    @endif
+    @if ($showExternalWorkForm)
+        @include('partials.external-work-form')
     @endif
     @if ($showSupplySourceModal)
         @include('partials.supply-source-form')
